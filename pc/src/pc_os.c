@@ -2,6 +2,20 @@
 #include "pc_platform.h"
 
 #include <time.h>
+#include <stdarg.h>  /* OSReport varargs — not pulled in transitively under newlib */
+
+/* Platform timing: SDL on desktop, libctru ARM11 tick on 3DS (the 3DS backend
+ * wraps libctru so its osGetTime()/u32 typedefs never collide with the decomp). */
+#ifdef PC_PLATFORM_3DS
+#include "3ds/pc_3ds_backend.h"
+#define PC_PERF_NOW()    pc_plat_ticks()
+#define PC_PERF_FREQ()   pc_plat_tick_freq()
+#define PC_SLEEP_MS(ms)  pc_plat_sleep_ms(ms)
+#else
+#define PC_PERF_NOW()    SDL_GetPerformanceCounter()
+#define PC_PERF_FREQ()   SDL_GetPerformanceFrequency()
+#define PC_SLEEP_MS(ms)  SDL_Delay(ms)
+#endif
 
 /* --- Memory arena --- */
 static u8* arena_memory = NULL;
@@ -28,8 +42,8 @@ static s64 gc_epoch_offset_ticks = 0; /* Ticks from GC epoch to program start */
 #define GC_UNIX_EPOCH_DIFF 946684800LL
 
 s64 osGetTime(void) {
-    u64 now = SDL_GetPerformanceCounter();
-    u64 freq = SDL_GetPerformanceFrequency();
+    u64 now = PC_PERF_NOW();
+    u64 freq = PC_PERF_FREQ();
     s64 elapsed = (s64)((now - time_base_start) * (u64)GC_TIMER_CLOCK / freq);
     return gc_epoch_offset_ticks + elapsed;
 }
@@ -240,6 +254,24 @@ void OSInit(void) {
     if (!arena_memory) {
         /* alloc arena at >=0x10000000 to avoid collision with N64 segment addresses */
         {
+#ifdef PC_PLATFORM_3DS
+            /* 3DS/newlib has no fixed-address mapping; the heap lives high enough
+             * that seg2k0 range-checks against pc_arena_base/end still work.
+             * (24 MB is comfortable on New 3DS, tight on Old 3DS — see PORTING.md.) */
+            printf("[3DS] arena: requesting %u MB (linear free %u KiB)...\n",
+                   (unsigned)(PC_MAIN_MEMORY_SIZE / (1024 * 1024)),
+                   pc_plat_linear_free_bytes() / 1024);
+            /* Use the linear heap: it is contiguous and fully mapped. The app
+             * heap (malloc) under Homebrew Launcher can be < 24 MB yet still
+             * hand back a pointer, so a 24 MB memset walks off into unmapped
+             * pages and faults. linearAlloc gives real backing memory. */
+            arena_memory = (u8*)pc_plat_linear_alloc(PC_MAIN_MEMORY_SIZE);
+            if (!arena_memory) {
+                printf("[3DS] linearAlloc failed; trying heap malloc...\n");
+                arena_memory = (u8*)malloc(PC_MAIN_MEMORY_SIZE);
+            }
+            printf("[3DS] arena_memory = %p\n", (void*)arena_memory);
+#else
             u32 base;
             for (base = 0x10000000; base <= 0x50000000; base += 0x01000000) {
 #ifdef _WIN32
@@ -256,6 +288,7 @@ void OSInit(void) {
 #endif
                 if (arena_memory) break;
             }
+#endif /* PC_PLATFORM_3DS */
         }
         if (!arena_memory) {
             /* fallback (may cause seg2k0 issues) */
@@ -264,10 +297,36 @@ void OSInit(void) {
             arena_memory = (u8*)malloc(PC_MAIN_MEMORY_SIZE);
         }
         if (!arena_memory) {
+#ifdef PC_PLATFORM_3DS
+            printf("[3DS] FATAL: could not allocate the %u MB arena (heap+linear "
+                   "both failed). Set Azahar to New 3DS for more memory.\n",
+                   (unsigned)(PC_MAIN_MEMORY_SIZE / (1024 * 1024)));
+#endif
             fprintf(stderr, "Failed to allocate main memory arena\n");
             exit(1);
         }
+#ifdef PC_PLATFORM_3DS
+        /* Chunked zero with progress: if it stops at "zeroed N MB", N is the
+         * real mapped size of the block (fault past there); if it counts slowly
+         * to the end it was merely slow. */
+        printf("[3DS] zeroing arena (%u MB)...\n",
+               (unsigned)(PC_MAIN_MEMORY_SIZE / (1024 * 1024)));
+        {
+            unsigned off = 0;
+            const unsigned CHUNK = 1024 * 1024; /* 1 MB */
+            while (off < PC_MAIN_MEMORY_SIZE) {
+                unsigned n = PC_MAIN_MEMORY_SIZE - off;
+                if (n > CHUNK) n = CHUNK;
+                memset(arena_memory + off, 0, n);
+                off += n;
+                printf("[3DS] zeroed %u/%u MB\n", off / (1024 * 1024),
+                       (unsigned)(PC_MAIN_MEMORY_SIZE / (1024 * 1024)));
+            }
+        }
+        printf("[3DS] arena zeroed; configuring...\n");
+#else
         memset(arena_memory, 0, PC_MAIN_MEMORY_SIZE);
+#endif
 
         pc_arena_base = arena_memory;
         pc_arena_end  = arena_memory + PC_MAIN_MEMORY_SIZE;
@@ -279,7 +338,7 @@ void OSInit(void) {
         arena_hi = arena_memory + PC_MAIN_MEMORY_SIZE;
         printf("[PC] Arena at %p - %p (24MB)\n", (void*)arena_memory, (void*)arena_hi);
     }
-    time_base_start = SDL_GetPerformanceCounter();
+    time_base_start = PC_PERF_NOW();
     /* compute ticks from GC epoch (Jan 1, 2000) to now, with timezone */
     {
         time_t unix_now = time(NULL);
@@ -391,7 +450,7 @@ OSSramEx* __OSLockSramEx(void) {
 }
 void __OSUnlockSramEx(BOOL commit) { (void)commit; }
 
-void msleep(int ms) { SDL_Delay(ms); }
+void msleep(int ms) { PC_SLEEP_MS(ms); }
 
 typedef struct OSMutex { int lock; } OSMutex;
 void OSInitMutex(OSMutex* mutex) { mutex->lock = 0; }

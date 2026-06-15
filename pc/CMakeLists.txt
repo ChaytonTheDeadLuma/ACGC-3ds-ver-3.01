@@ -24,6 +24,8 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG -fno-delete-null-pointer-checks -fno-l
 # Options
 option(PC_CONSOLE "Show console window (disables -mwindows, useful for debugging)" OFF)
 option(PC_USE_GLES "Use OpenGL ES 3.2 instead of OpenGL 3.3" OFF)
+option(PC_TEV_AUDIT "Log TEV stage-count distribution on drawn geometry (3DS/PICA200 port feasibility)" OFF)
+option(PC_PLATFORM_3DS "Build for Nintendo 3DS (devkitARM + citro3d) instead of SDL2/OpenGL" OFF)
 
 # =============================================================================
 # 32-bit enforcement (required: JSystem casts pointers to u32)
@@ -53,6 +55,17 @@ add_compile_definitions(
     PC_ENHANCEMENTS   # Optional visual improvements (MSAA, etc). Remove to get pure PC port.
     KEYBOARD_TYPING   # Physical keyboard typing in text editor. Remove for platforms without keyboards.
 )
+
+if(PC_TEV_AUDIT)
+    add_compile_definitions(PC_TEV_AUDIT)
+    message(STATUS "PC_TEV_AUDIT enabled: TEV stage-count histogram will print to stdout")
+endif()
+
+if(PC_PLATFORM_3DS)
+    add_compile_definitions(PC_PLATFORM_3DS)
+    message(STATUS "PC_PLATFORM_3DS enabled: targeting Nintendo 3DS (libctru/citro3d). "
+                   "SDL2/OpenGL backend disabled. (Port in progress — see 3ds/PORTING.md.)")
+endif()
 
 # _GNU_SOURCE: required only for pc_main.c (dladdr/Dl_info for image range detection).
 # Do NOT define globally — it causes glibc to expose fsqrt(double) which conflicts
@@ -102,8 +115,9 @@ include_directories(
 )
 
 # =============================================================================
-# Find SDL2
+# Find SDL2  (desktop only — the 3DS backend uses libctru, no SDL/GL)
 # =============================================================================
+if(NOT PC_PLATFORM_3DS)
 # Try system SDL2 first, then fall back to platform-specific locations
 if(WIN32)
     set(SDL2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib/SDL2/cmake" CACHE PATH "SDL2 cmake dir")
@@ -193,6 +207,7 @@ endif()
 target_include_directories(glad PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/lib/glad/include
 )
+endif() # NOT PC_PLATFORM_3DS (SDL2 + GLAD)
 
 # =============================================================================
 # Collect game source files
@@ -314,6 +329,36 @@ list(FILTER GAME_CXX_SOURCES EXCLUDE REGEX ".*/jsyswrapper_main\\.cpp$")
 # =============================================================================
 # PC port source files
 # =============================================================================
+if(PC_PLATFORM_3DS)
+# 3DS backend (bring-up). The SDL/GL platform files (pc_main, pc_gx*, pc_vi,
+# pc_audio, pc_pad, pc_overlay, pc_os, pc_keybindings, pc_model_viewer) are
+# replaced by libctru/citro3d implementations under src/3ds/. Platform-neutral
+# pc files are folded back in incrementally as they compile. See 3ds/PORTING.md.
+set(PC_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_main.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_platform.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_stubs.c
+    # Platform-neutral pc_*.c folded back in as they're ported (see 3ds/PORTING.md):
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_os.c          # Dolphin OS: memory arena, timing
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_aram.c        # ARAM emulation
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_mtx.c         # matrix math
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_misc.c        # misc OS globals (__OSBusClock, ...)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_stubs.c       # misc C stubs
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_stubs_cpp.cpp # misc C++ stubs
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_save_bswap.c  # save byteswap
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_disc.c        # disc image access
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_dvd.c         # DVD/file I/O
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_assets.c      # baked assets
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_card.c        # memory card
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_m_card.c      # memory card (game side)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_settings.c    # settings (SDL apply-block gated out)
+    # 3DS bring-up glue: typed platform globals + no-op GX/VI/PAD/AI stubs so the
+    # game links and boots with rendering/audio/input inert (replaced incrementally).
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_glue.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_glue_cpp.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_gx_stubs.c
+)
+else()
 set(PC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_main.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_gx.c
@@ -342,6 +387,7 @@ set(PC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_assets.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_disc.c
 )
+endif()
 
 # Rename game's main() to ac_entry() to avoid conflict with PC main() and game_main(GAME*)
 set_source_files_properties(
@@ -435,6 +481,10 @@ add_executable(ac_pc
     ${RC_FILE}
 )
 
+if(PC_PLATFORM_3DS)
+    # libctru/citro3d stack (citro2d → citro3d → ctru ordering matters)
+    target_link_libraries(ac_pc citro2d citro3d ctru m)
+else()
 # Link SDL2 without SDL2main (we define SDL_MAIN_HANDLED)
 if(TARGET SDL2::SDL2)
     target_link_libraries(ac_pc glad SDL2::SDL2)
@@ -455,11 +505,13 @@ else()
     find_package(OpenGL REQUIRED)
     target_link_libraries(ac_pc OpenGL::GL dl pthread m)
 endif()
+endif()
 
-if(NOT WIN32)
+if(NOT WIN32 AND NOT PC_PLATFORM_3DS)
     # Hide game's operator new/delete from shared libraries. On Linux, ELF symbol
     # interposition causes SDL/Mesa/ALSA threads to use JKRHeap's allocator which
     # isn't thread-safe and crashes. This version script keeps them binary-local.
+    # (3DS is a static ELF with no shared libs — not needed.)
     target_link_options(ac_pc PRIVATE
         "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/version_script.lds"
     )
@@ -475,7 +527,21 @@ set_target_properties(ac_pc PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 
+# 3DS: turn the linked ELF into a Homebrew Launcher .3dsx (runnable in Azahar / on
+# hardware). A .cia/romfs packaging step comes later (see 3ds/PORTING.md).
+if(PC_PLATFORM_3DS)
+    add_custom_command(TARGET ac_pc POST_BUILD
+        COMMAND "$ENV{DEVKITPRO}/tools/bin/3dsxtool"
+                "$<TARGET_FILE:ac_pc>"
+                "${CMAKE_BINARY_DIR}/bin/AnimalCrossing.3dsx"
+        COMMENT "Creating AnimalCrossing.3dsx"
+        VERBATIM
+    )
+endif()
+
 # Copy shader files to output directory (loaded at runtime, with embedded fallback)
+# Desktop only — 3DS uses a Picasso-compiled .pica vertex shader (added later).
+if(NOT PC_PLATFORM_3DS)
 add_custom_command(TARGET ac_pc POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/bin/shaders"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -484,6 +550,7 @@ add_custom_command(TARGET ac_pc POST_BUILD
         "${CMAKE_BINARY_DIR}/bin/shaders/"
     COMMENT "Copying shader files to bin/shaders/"
 )
+endif()
 
 # Copy SDL2.dll next to executable so users don't need it on PATH
 if(WIN32)

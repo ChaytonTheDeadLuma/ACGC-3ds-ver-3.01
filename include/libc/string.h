@@ -1,9 +1,14 @@
-#ifndef _STRING_H_
-#define _STRING_H_
-
 #ifdef TARGET_PC
+/* Pull in the real C library <string.h>. Do NOT wrap this in our own _STRING_H_
+ * include guard: newlib (devkitARM/3DS) uses that very same guard, so defining
+ * it here first makes newlib's <string.h> expand to nothing and strlen/memcpy/...
+ * never get declared. glibc uses a different guard, which is why this only broke
+ * on the 3DS build. Let the system header manage its own re-inclusion guard. */
 #include_next <string.h>
 #else
+
+#ifndef _STRING_H_
+#define _STRING_H_
 
 #include <stddef.h>
 
@@ -32,5 +37,5 @@ char* strcat(char* dst, const char* src);
 }
 #endif
 
-#endif /* TARGET_PC */
-#endif
+#endif /* _STRING_H_ */
+#endif /* TARGET_PC / else */

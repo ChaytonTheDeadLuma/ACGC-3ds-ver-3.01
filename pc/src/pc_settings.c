@@ -209,7 +209,9 @@ static const int s_window_presets[5][2] = {
 static const int s_fps_target_hz[7] = {60, 50, 40, 30, 20, 0, 60}; /* 6=auto starts at 60 */
 
 void pc_settings_apply(void) {
+#ifndef PC_PLATFORM_3DS
     if (!g_pc_window) return;
+#endif
 
     /* Resolve window size from preset (unless custom) */
     if (g_pc_settings.window_size >= 0 && g_pc_settings.window_size < 5) {
@@ -217,6 +219,7 @@ void pc_settings_apply(void) {
         g_pc_settings.window_height = s_window_presets[g_pc_settings.window_size][1];
     }
 
+#ifndef PC_PLATFORM_3DS
     if (g_pc_settings.fullscreen == 1 || g_pc_settings.fullscreen == 2) {
         SDL_SetWindowFullscreen(g_pc_window, SDL_WINDOW_FULLSCREEN_DESKTOP);
     } else {
@@ -226,6 +229,7 @@ void pc_settings_apply(void) {
     }
 
     SDL_GL_SetSwapInterval(g_pc_settings.vsync);
+#endif
 
     /* Apply fps_target to the global used by the frame pacing system */
     int ti = g_pc_settings.fps_target;

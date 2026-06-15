@@ -8,12 +8,20 @@
 #error "This project must be compiled as 32-bit (pointer size != 4 bytes)"
 #endif
 
+#ifdef PC_PLATFORM_3DS
+/* IMPORTANT: do NOT include <3ds.h>/<citro3d.h> here. This header is pulled into
+ * thousands of game/decomp TUs, and libctru's symbols collide with the decomp
+ * (e.g. libctru u64 osGetTime() vs libultra OSTime osGetTime(), the u8/u16/u32
+ * typedefs, etc.). The 3DS backend sources under src/3ds/ include libctru
+ * directly; everything else gets only the PC-port declarations below. */
+#else
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #ifdef PC_USE_GLES
 #include <glad/gles2.h>
 #else
 #include <glad/gl.h>
+#endif
 #endif
 
 #include <stdio.h>
@@ -54,6 +62,9 @@
 #include <windows.h>
 #undef near
 #undef far
+#elif defined(PC_PLATFORM_3DS)
+/* newlib on 3DS provides none of dlfcn/sys/mman/elf, and crash protection is
+ * not signal-based here. Those subsystems are stubbed in the 3DS backend. */
 #else
 /* Rename POSIX link() before including signal.h, which pulls in unistd.h.
  * unistd.h declares "extern int link(const char*, const char*)" which conflicts
@@ -73,8 +84,10 @@ extern "C" {
 #endif
 
 /* --- Global state --- */
+#ifndef PC_PLATFORM_3DS
 extern SDL_Window*   g_pc_window;
 extern SDL_GLContext  g_pc_gl_context;
+#endif
 extern int           g_pc_running;
 extern int           g_pc_verbose;
 extern int           g_pc_no_framelimit;
@@ -114,7 +127,9 @@ extern float g_pc_zoom;  /* 1.0 = default, >1.0 = zoomed out, <1.0 = zoomed in *
 
 /* --- Settings menu --- */
 extern int g_pc_menu_open;  /* 1 = settings menu is open, suppress game input */
+#ifndef PC_PLATFORM_3DS
 SDL_GameController* pc_pad_get_controller(void);
+#endif
 
 /* --- Functions --- */
 void pc_gx_blit_to_screen(void);

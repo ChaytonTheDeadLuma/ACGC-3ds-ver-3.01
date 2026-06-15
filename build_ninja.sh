@@ -25,10 +25,12 @@ set -e
 # --- Parse arguments ---
 ARCH="x86"
 USE_GLES=""
+TEV_AUDIT=""
 for arg in "$@"; do
     case "$arg" in
         --armhf) ARCH="armhf" ;;
         --gles)  USE_GLES="-DPC_USE_GLES=ON" ;;
+        --tev-audit) TEV_AUDIT="-DPC_TEV_AUDIT=ON" ;;
         *) echo "Unknown argument: $arg"; exit 1 ;;
     esac
 done
@@ -82,7 +84,7 @@ elif [ "$ARCH" = "armhf" ]; then
         cmake .. -G"Ninja" \
             -DCMAKE_TOOLCHAIN_FILE="../cmake/Toolchain-arm-linux-gnueabihf.cmake" \
 			-DCMAKE_PREFIX_PATH=/usr/opt/sdl2-armhf \
-            $USE_GLES
+            $USE_GLES $TEV_AUDIT
     fi
     echo "=== Building ==="
     ninja
@@ -97,7 +99,7 @@ else
         # Native ARM 32-bit (chroot, RPi, etc.) — no toolchain needed
         if [ ! -f Makefile ]; then
             echo "=== Configuring CMake (Linux ARM 32-bit native) ==="
-            cmake .. -G "Ninja" $USE_GLES
+            cmake .. -G "Ninja" $USE_GLES $TEV_AUDIT
         fi
 
     elif [ "$HOST_ARCH" = "x86_64" ] || [ "$HOST_ARCH" = "i686" ]; then
@@ -119,14 +121,14 @@ else
             echo "=== Configuring CMake (Linux x86 32-bit) ==="
             cmake .. -G "Ninja" \
                 -DCMAKE_TOOLCHAIN_FILE="../cmake/Toolchain-linux32.cmake" \
-                $USE_GLES
+                $USE_GLES $TEV_AUDIT
         fi
 
     else
         # Other 32-bit arch — try native
         if [ ! -f Makefile ]; then
             echo "=== Configuring CMake (Linux $(uname -m) native) ==="
-            cmake .. -G "Ninja" $USE_GLES
+            cmake .. -G "Ninja" $USE_GLES $TEV_AUDIT
         fi
     fi
 

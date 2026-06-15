@@ -34,6 +34,10 @@ static int seg2k0_is_committed(u32 addr) {
     if (VirtualQuery((void*)addr, &mbi, sizeof(mbi)) > 0 && mbi.State == MEM_COMMIT) {
         committed = 1;
     }
+#elif defined(PC_PLATFORM_3DS)
+    /* 3DS/newlib: no mincore(). Bring-up assumes the page is committed; revisit
+     * for correct seg2k0 pointer disambiguation once the memory map is settled. */
+    committed = 1;
 #else
     /* Linux: mincore() returns 0 if the page is mapped, -1 (ENOMEM) if not */
     unsigned char vec = 0;

@@ -679,12 +679,44 @@ static void pc_gx_cache_uniform_locations(GLuint shader) {
 /* --- Vertex Flush --- */
 int pc_gx_draw_call_count = 0;
 
+#ifdef PC_TEV_AUDIT
+/* TEV stage-count audit (3DS/PICA200 port feasibility).
+ * PICA200 has only 6 fixed TEV combiner stages vs GX's 16. This records the
+ * distribution of stage counts on *actually drawn* geometry so we know whether
+ * AC ever needs a multi-pass fallback. Enable with -DPC_TEV_AUDIT. */
+static unsigned long s_tev_hist[17];     /* hist[n] = draws using n stages */
+static int           s_tev_max = -1;     /* highest n ever drawn */
+static unsigned long s_tev_total = 0;
+
+static void pc_tev_audit_record(int n) {
+    if (n < 0) n = 0;
+    if (n > 16) n = 16;
+    s_tev_hist[n]++;
+    s_tev_total++;
+    if (n > s_tev_max) {
+        s_tev_max = n;
+        printf("[TEV-AUDIT] new max stage count: %d%s\n",
+               n, (n > 6) ? "  <-- EXCEEDS PICA200's 6 stages!" : "");
+    }
+    /* Periodic cumulative dump so we get data even if the app never exits clean. */
+    if ((s_tev_total % 2000) == 0) {
+        printf("[TEV-AUDIT] %lu draws | max=%d | dist:", s_tev_total, s_tev_max);
+        for (int i = 1; i <= 16; i++)
+            if (s_tev_hist[i]) printf(" %d=%lu", i, s_tev_hist[i]);
+        printf("\n");
+    }
+}
+#endif
+
 void pc_gx_flush_vertices(void) {
     int count = g_gx.current_vertex_idx;
     if (count == 0) return;
 
     Uint64 t_flush_start = SDL_GetPerformanceCounter();
     pc_gx_draw_call_count++;
+#ifdef PC_TEV_AUDIT
+    pc_tev_audit_record(g_gx.num_tev_stages);
+#endif
 
     /* Frameskip: skip all GL work, just clear dirty flags and vertex buffer */
     if (g_pc_frameskip_active) {

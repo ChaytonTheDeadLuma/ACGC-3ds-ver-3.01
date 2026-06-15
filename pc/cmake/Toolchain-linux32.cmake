@@ -9,8 +9,12 @@ set(CMAKE_SYSTEM_PROCESSOR i686)
 
 # Prefer the explicit i686 cross-compiler if installed (gcc-i686-linux-gnu package).
 # Fall back to the host gcc with -m32 (gcc-multilib package).
+# Require BOTH cross compilers: some systems ship i686-linux-gnu-gcc without
+# i686-linux-gnu-g++, which would fail the project() C++ check. Use native
+# -m32 in that case.
 find_program(_I686_GCC NAMES i686-linux-gnu-gcc NAMES_PER_DIR)
-if(_I686_GCC)
+find_program(_I686_GXX NAMES i686-linux-gnu-g++ NAMES_PER_DIR)
+if(_I686_GCC AND _I686_GXX)
     set(CMAKE_C_COMPILER   i686-linux-gnu-gcc)
     set(CMAKE_CXX_COMPILER i686-linux-gnu-g++)
 else()
@@ -27,6 +31,7 @@ else()
     set(CMAKE_EXE_LINKER_FLAGS_INIT "-m32")
 endif()
 unset(_I686_GCC CACHE)
+unset(_I686_GXX CACHE)
 
 # Tell CMake's find_library / find_package to search 32-bit multiarch paths first.
 # This prevents accidentally linking 64-bit libraries when cross-compiling on x86_64.

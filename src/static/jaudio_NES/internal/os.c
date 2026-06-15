@@ -4,8 +4,24 @@
 #include "jaudio_NES/sample.h"
 
 #ifdef TARGET_PC
+#ifdef PC_PLATFORM_3DS
+/* 3DS bring-up: the audio producer thread isn't wired yet, so the message queue
+ * is accessed single-threaded and the lock is a no-op. Map the handful of SDL
+ * primitives used below to no-ops so every call site compiles unchanged. (Use a
+ * libctru LightLock when the ndsp audio thread lands.) Deliberately avoids
+ * including <3ds.h> here: this TU also sees libultra, whose osGetTime() collides
+ * with libctru's. */
+typedef int SDL_mutex;
+static SDL_mutex* z_mq_mutex = NULL;
+static inline SDL_mutex* SDL_CreateMutex(void) { static SDL_mutex m; return &m; }
+static inline void SDL_DestroyMutex(SDL_mutex* m) { (void)m; }
+static inline void SDL_LockMutex(SDL_mutex* m) { (void)m; }
+static inline void SDL_UnlockMutex(SDL_mutex* m) { (void)m; }
+static inline void SDL_Delay(unsigned ms) { (void)ms; }
+#else
 #include <SDL.h>
 static SDL_mutex* z_mq_mutex = NULL;
+#endif
 
 void pc_audio_mq_init(void) {
     if (!z_mq_mutex) z_mq_mutex = SDL_CreateMutex();

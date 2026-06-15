@@ -35,7 +35,9 @@ void pc_typing_queue_clear(void);
 void pc_typing_queue_push(int code);
 int  pc_typing_queue_pop(int* out);
 int  pc_utf8_to_game_code(const char* text);
+#ifndef PC_PLATFORM_3DS
 void pc_typing_handle_event(const SDL_Event* event);
+#endif
 void pc_typing_update(void);
 
 #else
