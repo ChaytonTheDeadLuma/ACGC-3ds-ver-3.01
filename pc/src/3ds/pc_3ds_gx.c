@@ -82,6 +82,38 @@ static int s_bl_dst    = 0;  /* GX_BL_ZERO */
 #define CC_ZERO  15
 static int s_tev0_a = CC_ZERO, s_tev0_b = CC_TEXC, s_tev0_c = CC_RASC, s_tev0_d = CC_ZERO;
 
+/* --- TEV combine dump (diagnostic): record every unique combine AC uses to
+ * sdmc:/tev.txt so the real mapping can be implemented from data, not guesses. */
+#include <stdio.h>
+static int s_d_num = 1;
+static int s_d_cin[8][4];   /* per-stage colour in: a,b,c,d (GX_CC_*) */
+static int s_d_ain[8][4];   /* per-stage alpha in                     */
+static int s_d_cop[8], s_d_bias[8], s_d_scale[8];
+static int s_d_map[8], s_d_chan[8];  /* per-stage texmap + colour channel */
+
+static void tev_dump(void) {
+    static unsigned seen[256]; static int nseen = 0;
+    int n = s_d_num; if (n < 1) n = 1; if (n > 8) n = 8;
+    unsigned h = (unsigned)n;
+    for (int st = 0; st < n; st++) {
+        for (int k = 0; k < 4; k++) { h = h*131 + (unsigned)s_d_cin[st][k]; h = h*131 + (unsigned)s_d_ain[st][k]; }
+        h = h*131 + (unsigned)(s_d_cop[st]*7 + s_d_bias[st]*3 + s_d_scale[st]);
+        h = h*131 + (unsigned)(s_d_map[st]*31 + s_d_chan[st]);
+    }
+    for (int i = 0; i < nseen; i++) if (seen[i] == h) return;
+    if (nseen < 256) seen[nseen++] = h;
+    FILE* f = fopen("sdmc:/tev.txt", "a");
+    if (!f) return;
+    fprintf(f, "n=%d", n);
+    for (int st = 0; st < n; st++)
+        fprintf(f, " || s%d cin=%d,%d,%d,%d ain=%d,%d,%d,%d op=%d bias=%d scl=%d map=%d chan=%d",
+                st, s_d_cin[st][0], s_d_cin[st][1], s_d_cin[st][2], s_d_cin[st][3],
+                s_d_ain[st][0], s_d_ain[st][1], s_d_ain[st][2], s_d_ain[st][3],
+                s_d_cop[st], s_d_bias[st], s_d_scale[st], s_d_map[st], s_d_chan[st]);
+    fputc('\n', f);
+    fclose(f);
+}
+
 /* Classify stage 0 (out = d + lerp(a,b,c)) into a PC_CB_* combine mode. */
 static int tev0_combine(void) {
     int a = s_tev0_a, b = s_tev0_b, c = s_tev0_c, d = s_tev0_d;
