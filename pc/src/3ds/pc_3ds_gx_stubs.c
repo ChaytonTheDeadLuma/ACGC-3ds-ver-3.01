@@ -32,7 +32,6 @@ int GXNormal3f32(void) { return 0; }
 int GXPixModeSync(void) { return 0; }
 int GXReadXfRasMetric(void) { return 0; }
 int GXSaveCPUFifo(void) { return 0; }
-int GXSetAlphaCompare(void) { return 0; }
 int GXSetAlphaUpdate(void) { return 0; }
 int GXSetBlendMode(void) { return 0; }
 int GXSetChanAmbColor(void) { return 0; }

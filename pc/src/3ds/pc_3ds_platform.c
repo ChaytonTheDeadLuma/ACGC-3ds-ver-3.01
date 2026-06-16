@@ -61,6 +61,7 @@ static const void* s_st_tex      = NULL;
 static int         s_st_textured = -1;
 static int         s_st_dep_en = -1, s_st_dep_cmp = -1, s_st_dep_wr = -1;
 static int         s_st_cull   = -1;
+static int         s_st_at_en = -1, s_st_at_cmp = -1, s_st_at_ref = -1;
 
 /* Cached texture: C3D_Tex plus the uv scale for pow2 padding (1.0 if the
  * source was already power-of-two). The draw handle points at one of these. */
@@ -276,23 +277,38 @@ void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
 void pc_plat_set_depth(int enable, int cmp, int write) {
     if (enable == s_st_dep_en && cmp == s_st_dep_cmp && write == s_st_dep_wr) return;
     s_st_dep_en = enable; s_st_dep_cmp = cmp; s_st_dep_wr = write;
+    /* PICA depth is inverted vs the GameCube (near = larger depth; the buffer is
+     * cleared to 0 = far), so each GC compare maps to its reverse. */
+    static const GPU_TESTFUNC f[8] = {
+        GPU_NEVER,   /* GX_NEVER   */
+        GPU_GREATER, /* GX_LESS    */
+        GPU_EQUAL,   /* GX_EQUAL   */
+        GPU_GEQUAL,  /* GX_LEQUAL  */
+        GPU_LESS,    /* GX_GREATER */
+        GPU_NOTEQUAL,/* GX_NEQUAL  */
+        GPU_LEQUAL,  /* GX_GEQUAL  */
+        GPU_ALWAYS,  /* GX_ALWAYS  */
+    };
+    C3D_DepthTest(enable ? true : false, f[cmp & 7], write ? GPU_WRITE_ALL : GPU_WRITE_COLOR);
+}
+
+/* Alpha test uses normal (non-inverted) compare semantics. */
+void pc_plat_set_alpha_test(int enable, int cmp, int ref) {
+    if (enable == s_st_at_en && cmp == s_st_at_cmp && ref == s_st_at_ref) return;
+    s_st_at_en = enable; s_st_at_cmp = cmp; s_st_at_ref = ref;
     static const GPU_TESTFUNC f[8] = {
         GPU_NEVER, GPU_LESS, GPU_EQUAL, GPU_LEQUAL,
         GPU_GREATER, GPU_NOTEQUAL, GPU_GEQUAL, GPU_ALWAYS,
     };
-    GPU_TESTFUNC fn = f[cmp & 7];
-    C3D_DepthTest(enable ? true : false, fn, write ? GPU_WRITE_ALL : GPU_WRITE_COLOR);
+    C3D_AlphaTest(enable ? true : false, f[cmp & 7], ref & 0xFF);
 }
 
 void pc_plat_set_cull(int mode) {
     if (mode == s_st_cull) return;
     s_st_cull = mode;
-    /* GC front-face winding maps to PICA CCW-front here; if the world renders
-     * inside-out, swap FRONT<->BACK below. */
     GPU_CULLMODE c = GPU_CULL_NONE;
     if (mode == PC_CULL_FRONT)     c = GPU_CULL_FRONT_CCW;
     else if (mode == PC_CULL_BACK) c = GPU_CULL_BACK_CCW;
-    /* PC_CULL_ALL has no PICA equivalent -> leave as NONE. */
     C3D_CullFace(c);
 }
 
@@ -307,6 +323,7 @@ void pc_plat_frame_begin(void) {
     s_st_tex = NULL; s_st_textured = -1;
     s_st_dep_en = -1; s_st_dep_cmp = -1; s_st_dep_wr = -1;
     s_st_cull = -1;
+    s_st_at_en = -1; s_st_at_cmp = -1; s_st_at_ref = -1;
 
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
     C3D_RenderTargetClear(s_top, C3D_CLEAR_ALL, s_clear, 0);

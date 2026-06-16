@@ -63,6 +63,11 @@ static int s_z_func   = PC_CMP_LEQUAL;  /* GX_LEQUAL */
 static int s_z_write  = 0;
 static int s_cull     = PC_CULL_NONE;
 
+/* Alpha compare (GXSetAlphaCompare) — primary test only. */
+static int s_at_enable = 0;
+static int s_at_func   = PC_CMP_ALWAYS;
+static int s_at_ref    = 0;
+
 /* Post-projection fixup applied in clip space:
  *  - rotate -90deg about Z for the 3DS top-screen framebuffer orientation
  *  - remap GC/GL NDC z [-1,1] to PICA z [-1,0]  (z' = (z - w) / 2)
@@ -128,9 +133,10 @@ static void gx_flush(void) {
     mat4_mul(pm, s_proj, s_posmtx[s_cur_mtx]);
     mat4_mul(pv, POST, pm);
 
-    /* Apply this material's depth + cull state to the upcoming draw. */
+    /* Apply this material's depth + cull + alpha-test state to the upcoming draw. */
     pc_plat_set_depth(s_z_enable, s_z_func, s_z_write);
     pc_plat_set_cull(s_cull);
+    pc_plat_set_alpha_test(s_at_enable, s_at_func, s_at_ref);
 
     /* Bind the texture for the texmap that TEV stage 0 samples (NULL = none). */
     const void* tex = pc_3ds_active_texture();
@@ -285,6 +291,16 @@ void GXSetZMode(u8 compare_enable, u32 func, u8 update_enable) {
 void GXSetCullMode(u32 mode) {
     flush_if_complete();
     s_cull = (int)mode;
+}
+
+/* Alpha compare: use the primary comparison (comp0/ref0). Treat ALWAYS as "off"
+ * so opaque materials don't pay for a test. GX compare enums match PC_CMP_*. */
+void GXSetAlphaCompare(u32 comp0, u8 ref0, u32 op, u32 comp1, u8 ref1) {
+    (void)op; (void)comp1; (void)ref1;
+    flush_if_complete();
+    s_at_func   = (int)comp0;
+    s_at_ref    = (int)ref0;
+    s_at_enable = (comp0 != PC_CMP_ALWAYS);
 }
 
 /* ------------------------------------------------------------------ */

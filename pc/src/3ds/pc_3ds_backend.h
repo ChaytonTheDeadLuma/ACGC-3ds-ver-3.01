@@ -58,9 +58,12 @@ enum {
 enum { PC_CULL_NONE = 0, PC_CULL_FRONT, PC_CULL_BACK, PC_CULL_ALL };
 
 /* Per-draw render state (the game sets these per material via GXSetZMode /
- * GXSetCullMode). Apply before the next pc_plat_draw_verts. */
+ * GXSetCullMode / GXSetAlphaCompare). Apply before the next pc_plat_draw_verts. */
 void pc_plat_set_depth(int enable, int cmp_func, int write);
 void pc_plat_set_cull(int cull_mode);
+/* Alpha test: discard fragments failing (alpha cmp_func ref). enable=0 -> off.
+ * cmp_func uses PC_CMP_* values; ref is 0..255. */
+void pc_plat_set_alpha_test(int enable, int cmp_func, int ref);
 
 /* Draw captured geometry into the open frame. 'mtx16' is a row-major 4x4
  * transform applied as clip = mtx * vec4(pos, 1). 'tex' is a texture handle
