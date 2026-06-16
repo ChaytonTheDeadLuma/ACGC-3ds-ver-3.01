@@ -57,6 +57,13 @@ enum {
 /* Cull modes — same order/values as GX_CULL_NONE..GX_CULL_ALL. */
 enum { PC_CULL_NONE = 0, PC_CULL_FRONT, PC_CULL_BACK, PC_CULL_ALL };
 
+/* TEV stage-0 combine -> how the texture and vertex colour mix. */
+enum {
+    PC_CB_MODULATE = 0,   /* texture * vertex colour            */
+    PC_CB_REPLACE_TEX,    /* texture only (ignore vertex colour)*/
+    PC_CB_REPLACE_COLOR,  /* vertex colour only (untextured)    */
+};
+
 /* Per-draw render state (the game sets these per material via GXSetZMode /
  * GXSetCullMode / GXSetAlphaCompare). Apply before the next pc_plat_draw_verts. */
 void pc_plat_set_depth(int enable, int cmp_func, int write);
@@ -64,13 +71,16 @@ void pc_plat_set_cull(int cull_mode);
 /* Alpha test: discard fragments failing (alpha cmp_func ref). enable=0 -> off.
  * cmp_func uses PC_CMP_* values; ref is 0..255. */
 void pc_plat_set_alpha_test(int enable, int cmp_func, int ref);
+/* Blend (GXSetBlendMode). enable=0 -> opaque replace; factors use GX_BL_* order
+ * (ZERO,ONE,SRCCLR,INVSRCCLR,SRCALPHA,INVSRCALPHA,DSTALPHA,INVDSTALPHA). */
+void pc_plat_set_blend(int enable, int src_factor, int dst_factor);
 
 /* Draw captured geometry into the open frame. 'mtx16' is a row-major 4x4
  * transform applied as clip = mtx * vec4(pos, 1). 'tex' is a texture handle
  * from pc_plat_tex_* (NULL = untextured, vertex colour only). Must be called
  * between pc_plat_frame_begin/end. Verts are copied into a per-frame ring. */
 void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
-                        const float* mtx16, const void* tex);
+                        const float* mtx16, const void* tex, int combine);
 
 /* --- Textures (citro3d C3D_Tex) --- */
 /* Look up a cached texture by (key=source ptr, hash=content). NULL if absent. */

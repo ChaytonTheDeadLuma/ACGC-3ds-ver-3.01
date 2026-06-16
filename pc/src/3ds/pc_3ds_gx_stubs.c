@@ -33,7 +33,6 @@ int GXPixModeSync(void) { return 0; }
 int GXReadXfRasMetric(void) { return 0; }
 int GXSaveCPUFifo(void) { return 0; }
 int GXSetAlphaUpdate(void) { return 0; }
-int GXSetBlendMode(void) { return 0; }
 int GXSetChanAmbColor(void) { return 0; }
 int GXSetChanCtrl(void) { return 0; }
 int GXSetChanMatColor(void) { return 0; }
@@ -68,12 +67,10 @@ int GXSetScissorBoxOffset(void) { return 0; }
 int GXSetTevAlphaIn(void) { return 0; }
 int GXSetTevAlphaOp(void) { return 0; }
 int GXSetTevColor(void) { return 0; }
-int GXSetTevColorIn(void) { return 0; }
 int GXSetTevColorOp(void) { return 0; }
 int GXSetTevDirect(void) { return 0; }
 int GXSetTevKAlphaSel(void) { return 0; }
 int GXSetTevKColorSel(void) { return 0; }
-int GXSetTevOp(void) { return 0; }
 int GXSetTevSwapMode(void) { return 0; }
 int GXSetTevSwapModeTable(void) { return 0; }
 int GXSetTexCopyDst(void) { return 0; }

@@ -58,10 +58,11 @@ static int      s_vring_overflow = 0;
  * to keep libctru's command buffer from overflowing on draw-heavy scenes.
  * Reset each frame_begin since citro3d state is re-established per frame. */
 static const void* s_st_tex      = NULL;
-static int         s_st_textured = -1;
+static int         s_st_combine  = -1;
 static int         s_st_dep_en = -1, s_st_dep_cmp = -1, s_st_dep_wr = -1;
 static int         s_st_cull   = -1;
 static int         s_st_at_en = -1, s_st_at_cmp = -1, s_st_at_ref = -1;
+static int         s_st_bl_en = -1, s_st_bl_src = -1, s_st_bl_dst = -1;
 
 /* Cached texture: C3D_Tex plus the uv scale for pow2 padding (1.0 if the
  * source was already power-of-two). The draw handle points at one of these. */
@@ -140,9 +141,12 @@ void pc_plat_draw_test(void) {
  * vertex colour only. Copies verts into the per-frame ring (bump-allocated) so
  * each draw keeps its own data alive until C3D_FrameEnd. */
 void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
-                        const float* m, const void* tex) {
+                        const float* m, const void* tex, int combine) {
     if (count <= 0 || !s_vring) return;
     if (s_vring_used + count > VTX_RING_CAP) { s_vring_overflow += count; return; }
+
+    /* No texture bound -> fall back to vertex colour regardless of the combine. */
+    if (!tex && combine != PC_CB_REPLACE_COLOR) combine = PC_CB_REPLACE_COLOR;
 
     /* Append into the single per-frame buffer; draw via 'first' offset so the
      * BufInfo never has to be re-bound per draw (it's set once in frame_begin). */
@@ -157,21 +161,23 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
     mtx.r[3] = FVec4_New(m[12], m[13], m[14], m[15]);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &mtx);
 
-    /* TEV stage 0: reconfigure only when textured<->untextured flips. */
-    int textured = (tex != NULL);
-    if (textured != s_st_textured) {
+    /* TEV stage 0: reconfigure only when the combine mode changes. */
+    if (combine != s_st_combine) {
         C3D_TexEnv* env = C3D_GetTexEnv(0);
         C3D_TexEnvInit(env);
-        if (textured) {
-            C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-            C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-        } else {
+        if (combine == PC_CB_REPLACE_TEX) {
+            C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
+            C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+        } else if (combine == PC_CB_REPLACE_COLOR) {
             C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
             C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+        } else { /* PC_CB_MODULATE */
+            C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
         }
-        s_st_textured = textured;
+        s_st_combine = combine;
     }
-    if (textured && tex != s_st_tex) {
+    if (tex && tex != s_st_tex) {
         const PcTexEntry* e = (const PcTexEntry*)tex;
         C3D_TexBind(0, (C3D_Tex*)&e->tex);
         /* scale texcoords into the used region of the pow2-padded texture */
@@ -292,6 +298,22 @@ void pc_plat_set_depth(int enable, int cmp, int write) {
     C3D_DepthTest(enable ? true : false, f[cmp & 7], write ? GPU_WRITE_ALL : GPU_WRITE_COLOR);
 }
 
+/* Blend: GX_BM_NONE -> opaque (replace), GX_BM_BLEND -> map the factors. */
+void pc_plat_set_blend(int enable, int src, int dst) {
+    if (enable == s_st_bl_en && src == s_st_bl_src && dst == s_st_bl_dst) return;
+    s_st_bl_en = enable; s_st_bl_src = src; s_st_bl_dst = dst;
+    static const GPU_BLENDFACTOR bf[8] = {
+        GPU_ZERO, GPU_ONE, GPU_SRC_COLOR, GPU_ONE_MINUS_SRC_COLOR,
+        GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_DST_ALPHA, GPU_ONE_MINUS_DST_ALPHA,
+    };
+    if (!enable) {
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+    } else {
+        GPU_BLENDFACTOR s = bf[src & 7], d = bf[dst & 7];
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, s, d, s, d);
+    }
+}
+
 /* Alpha test uses normal (non-inverted) compare semantics. */
 void pc_plat_set_alpha_test(int enable, int cmp, int ref) {
     if (enable == s_st_at_en && cmp == s_st_at_cmp && ref == s_st_at_ref) return;
@@ -320,10 +342,11 @@ void pc_plat_frame_begin(void) {
 
     /* Invalidate the per-draw state cache: citro3d state is re-established each
      * frame, so the first draw must re-emit TEV/depth/cull/texture. */
-    s_st_tex = NULL; s_st_textured = -1;
+    s_st_tex = NULL; s_st_combine = -1;
     s_st_dep_en = -1; s_st_dep_cmp = -1; s_st_dep_wr = -1;
     s_st_cull = -1;
     s_st_at_en = -1; s_st_at_cmp = -1; s_st_at_ref = -1;
+    s_st_bl_en = -1; s_st_bl_src = -1; s_st_bl_dst = -1;
 
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
     C3D_RenderTargetClear(s_top, C3D_CLEAR_ALL, s_clear, 0);

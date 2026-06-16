@@ -68,6 +68,42 @@ static int s_at_enable = 0;
 static int s_at_func   = PC_CMP_ALWAYS;
 static int s_at_ref    = 0;
 
+/* Blend (GXSetBlendMode): enabled only for GX_BM_BLEND. */
+#define GX_BM_BLEND 1
+static int s_bl_enable = 0;
+static int s_bl_src    = 1;  /* GX_BL_ONE  */
+static int s_bl_dst    = 0;  /* GX_BL_ZERO */
+
+/* TEV stage-0 colour combine inputs (GX_CC_* values). Default = GX_MODULATE. */
+#define CC_TEXC  8
+#define CC_RASC  10
+#define CC_ONE   12
+#define CC_KONST 14
+#define CC_ZERO  15
+static int s_tev0_a = CC_ZERO, s_tev0_b = CC_TEXC, s_tev0_c = CC_RASC, s_tev0_d = CC_ZERO;
+
+/* Classify stage 0 (out = d + lerp(a,b,c)) into a PC_CB_* combine mode. */
+static int tev0_combine(void) {
+    int a = s_tev0_a, b = s_tev0_b, c = s_tev0_c, d = s_tev0_d;
+    /* out = d  (a,b,c all zero) */
+    if (a == CC_ZERO && b == CC_ZERO && c == CC_ZERO)
+        return (d == CC_RASC) ? PC_CB_REPLACE_COLOR : PC_CB_REPLACE_TEX;
+    /* out = a  (c,d zero) */
+    if (c == CC_ZERO && d == CC_ZERO) {
+        if (a == CC_RASC) return PC_CB_REPLACE_COLOR;
+        if (a == CC_TEXC) return PC_CB_REPLACE_TEX;
+    }
+    /* out = b*c  (a,d zero) */
+    if (a == CC_ZERO && d == CC_ZERO) {
+        int hasTex = (b == CC_TEXC || c == CC_TEXC);
+        int hasRas = (b == CC_RASC || c == CC_RASC);
+        if (hasTex && hasRas) return PC_CB_MODULATE;
+        if (hasTex)           return PC_CB_REPLACE_TEX;   /* tex * konst/one ~ tex */
+        if (hasRas)           return PC_CB_REPLACE_COLOR;
+    }
+    return PC_CB_MODULATE;  /* fallback */
+}
+
 /* Post-projection fixup applied in clip space:
  *  - rotate -90deg about Z for the 3DS top-screen framebuffer orientation
  *  - remap GC/GL NDC z [-1,1] to PICA z [-1,0]  (z' = (z - w) / 2)
@@ -137,9 +173,11 @@ static void gx_flush(void) {
     pc_plat_set_depth(s_z_enable, s_z_func, s_z_write);
     pc_plat_set_cull(s_cull);
     pc_plat_set_alpha_test(s_at_enable, s_at_func, s_at_ref);
+    pc_plat_set_blend(s_bl_enable, s_bl_src, s_bl_dst);
 
     /* Bind the texture for the texmap that TEV stage 0 samples (NULL = none). */
     const void* tex = pc_3ds_active_texture();
+    int combine = tev0_combine();
     extern int g_dbg_draw_tex, g_dbg_draw_notex;
     if (tex) g_dbg_draw_tex++; else g_dbg_draw_notex++;
 
@@ -163,13 +201,13 @@ static void gx_flush(void) {
             s_exp[tn++] = s_cap[q+2];
             s_exp[tn++] = s_cap[q+3];
         }
-        pc_plat_draw_verts(s_exp, tn, PC_PRIM_TRIANGLES, pv, tex);
+        pc_plat_draw_verts(s_exp, tn, PC_PRIM_TRIANGLES, pv, tex, combine);
     } else if (s_prim == GX_TRIANGLES) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIANGLES, pv, tex);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIANGLES, pv, tex, combine);
     } else if (s_prim == GX_TRIANGLESTRIP) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRISTRIP, pv, tex);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRISTRIP, pv, tex, combine);
     } else if (s_prim == GX_TRIANGLEFAN) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIFAN, pv, tex);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIFAN, pv, tex, combine);
     }
     /* GX_LINES / GX_POINTS: not drawn during bring-up. */
 }
@@ -301,6 +339,33 @@ void GXSetAlphaCompare(u32 comp0, u8 ref0, u32 op, u32 comp1, u8 ref1) {
     s_at_func   = (int)comp0;
     s_at_ref    = (int)ref0;
     s_at_enable = (comp0 != PC_CMP_ALWAYS);
+}
+
+/* Blend: only GX_BM_BLEND actually blends; NONE/LOGIC/SUBTRACT -> opaque here. */
+void GXSetBlendMode(u32 type, u32 src_factor, u32 dst_factor, u32 op) {
+    (void)op;
+    flush_if_complete();
+    s_bl_enable = (type == GX_BM_BLEND);
+    s_bl_src    = (int)src_factor;
+    s_bl_dst    = (int)dst_factor;
+}
+
+/* --- TEV colour combine (stage 0 only) --- */
+void GXSetTevColorIn(u32 stage, u32 a, u32 b, u32 c, u32 d) {
+    if (stage != 0) return;
+    s_tev0_a = (int)a; s_tev0_b = (int)b; s_tev0_c = (int)c; s_tev0_d = (int)d;
+}
+
+/* Presets expand to the same color-in inputs as the GameCube GXSetTevOp. */
+void GXSetTevOp(u32 stage, u32 mode) {
+    if (stage != 0) return;
+    switch (mode) {
+        case 0: /* GX_MODULATE */ s_tev0_a=CC_ZERO; s_tev0_b=CC_TEXC; s_tev0_c=CC_RASC; s_tev0_d=CC_ZERO; break;
+        case 3: /* GX_REPLACE  */ s_tev0_a=CC_ZERO; s_tev0_b=CC_ZERO; s_tev0_c=CC_ZERO; s_tev0_d=CC_TEXC; break;
+        case 4: /* GX_PASSCLR  */ s_tev0_a=CC_ZERO; s_tev0_b=CC_ZERO; s_tev0_c=CC_ZERO; s_tev0_d=CC_RASC; break;
+        default: /* DECAL/BLEND -> approximate as modulate */
+                                  s_tev0_a=CC_ZERO; s_tev0_b=CC_TEXC; s_tev0_c=CC_RASC; s_tev0_d=CC_ZERO; break;
+    }
 }
 
 /* ------------------------------------------------------------------ */
