@@ -62,6 +62,14 @@ extern void pc_assets_init(void);
 /* --- Platform globals/hooks normally in pc_main.c (excluded on 3DS) --- */
 int g_pc_running = 1;
 
+/* HID state captured by pc_platform_poll_events for pc_3ds_pad.c
+ * (uint32_t/int16_t avoid colliding with dolphin typedefs in other TUs). */
+uint32_t g_hid_keys_held = 0;
+int16_t  g_hid_circle_x  = 0;
+int16_t  g_hid_circle_y  = 0;
+int16_t  g_hid_cstick_x  = 0;
+int16_t  g_hid_cstick_y  = 0;
+
 /* The game presents a frame through this; with GX stubbed it just clears and
  * flips so we can see the app is alive and advancing frames. */
 void pc_platform_swap_buffers(void) {
@@ -72,6 +80,15 @@ void pc_platform_swap_buffers(void) {
 /* Pump input; START requests quit. */
 int pc_platform_poll_events(void) {
     hidScanInput();
+    g_hid_keys_held = hidKeysHeld();
+
+    circlePosition cp;
+    hidCircleRead(&cp);
+    g_hid_circle_x = cp.dx;
+    g_hid_circle_y = cp.dy;
+
+    /* C-stick read requires IR service init; skip for now (always 0). */
+
     if (hidKeysDown() & KEY_START)
         g_pc_running = 0;
     return g_pc_running;

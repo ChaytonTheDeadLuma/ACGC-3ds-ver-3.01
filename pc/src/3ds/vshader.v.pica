@@ -1,27 +1,34 @@
-; vshader.v.pica - minimal vertex shader for the GX->citro3d backend.
-; out position = projView * in.position ; passthrough color ; texcoord0 scaled.
-; projView is the combined projection*modelview matrix (set per draw).
-; uvscale compensates for textures padded to power-of-two (su, sv, 1, 1).
+; vshader.v.pica - vertex shader for GX->citro3d backend.
+; out position = projView * in.position
+; out color = lit vertex colour from PICA hardware lighting unit
+; out texcoord = uvscale * (texmtx * in_texcoord)
+;
+; PICA lighting reads the normal from the vertex cache (configured by
+; C3D_LightEnvBind's permutation) and computes the vertex colour from it.
+; C3D_LightEnv/C3D_Light state (set per-frame via citro3d).  The TEV stage
+; reads GPU_FRAGMENT_PRIMARY_COLOR which contains the lit result.
 
 .constf myconst(0.0, 1.0, -1.0, 0.1)
 .alias  ones  myconst.yyyy
+.alias  zero  myconst.xxxx
 
 ; uniforms
 .fvec projView[4]
-.fvec uvscale       ; (su, sv, 1, 1) — maps NPOT texcoords into padded texture
+.fvec uvscale       ; (su, sv, 1, 1) — NPOT padding scale
+.fvec texmtx[2]     ; rows 0,1 of the 2x4 texture matrix
 
-; inputs (attribute order must match the C3D_AttrInfo setup in pc_3ds_platform.c)
-.alias inpos   v0   ; vec3 position (w supplied as 1.0)
+; inputs (attribute order matches C3D_AttrInfo + BufInfo in pc_3ds_platform.c)
+.alias inpos   v0   ; vec3 position
 .alias inclr   v1   ; vec4 color
 .alias intex   v2   ; vec2 texcoord
+.alias innrm   v3   ; vec3 normal
 
 ; outputs
 .out outpos position
 .out outclr color
 .out outtex texcoord0
-
 .proc main
-    ; build a vec4 position with w = 1.0
+    ; build vec4 position with w = 1.0
     mov r0.xyz, inpos
     mov r0.w,   ones
 
@@ -31,10 +38,20 @@
     dp4 outpos.z, projView[2], r0
     dp4 outpos.w, projView[3], r0
 
+    ; Pass original vertex colour through — the lighting unit will
+    ; multiply it with the computed lighting result (scene_ambient * mat_ambient + lights).
     mov outclr, inclr
 
-    ; outtex = uvscale * intex  (su,sv scale; uniform must be src1 on PICA)
-    mul outtex, uvscale, intex
+    ; texcoord = texmtx * (s, t, 0, 1), then uvscale for NPOT padding
+    mov r1.xy, intex
+    mov r1.z,  zero
+    mov r1.w,  ones
+    dp4 r2.x,  texmtx[0], r1
+    dp4 r2.y,  texmtx[1], r1
+    mul outtex.x, uvscale.x, r2.x
+    mul outtex.y, uvscale.y, r2.y
+    mov outtex.z, zero
+    mov outtex.w, ones
 
     end
 .end

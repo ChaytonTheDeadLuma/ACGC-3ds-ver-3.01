@@ -16,9 +16,21 @@
 #include "pc_3ds_backend.h"
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 
 /* temporary texture diagnostics */
 int g_dbg_draw_tex = 0, g_dbg_draw_notex = 0;
+
+/* Profiling accumulators (reset every frame, printed in VIWaitForRetrace). */
+uint64_t g_perf_flush_ticks  = 0;
+uint64_t g_perf_light_ticks  = 0;
+uint64_t g_perf_draw_ticks   = 0;
+uint64_t g_perf_fb_ticks     = 0;  /* frame_begin */
+uint64_t g_perf_fe_ticks     = 0;  /* frame_end   */
+int g_perf_flush_calls  = 0;
+int g_perf_light_calls  = 0;
+int g_perf_draw_calls   = 0;
+int g_perf_verts_drawn  = 0;
 
 /* GX texcoord-gen constants. */
 #define GX_TEXCOORD0     0
@@ -51,11 +63,19 @@ static u32   s_proj_type       = GX_PERSPECTIVE;
 static float s_posmtx[10][16];          /* modelview slots (3x4 GC -> 4x4)   */
 static int   s_cur_mtx         = 0;
 
+/* Cached combined transform: pv = POST * proj * modelview.
+ * Dirty flag set when proj or posmtx changes; gx_flush recomputes on demand. */
+static float  s_pm_cache[16], s_pv_cache[16];
+static int    s_mtx_dirty = 1;
+
 /* Texcoord generation: emu64 emits texel-space texcoords normalized by a 2x4
  * texture matrix (GX_TEXMTX0); J2D uses GX_IDENTITY (already-normalized coords).
- * Apply s_texmtx in the flush only when texcoord0 uses GX_TEXMTX0. */
+ * The matrix is uploaded to the vertex shader as a uniform (texmtx[2]) and applied
+ * on the GPU — no CPU-side per-vertex loop needed.
+ * s_texmtx stores the last GXLoadTexMtxImm value; identity for GX_IDENTITY_MTX. */
 static float s_texmtx[8]   = { 1,0,0,0,  0,1,0,0 };  /* 2x4 row-major */
 static int   s_texgen0_mtx = GX_IDENTITY_MTX;
+static const float s_texmtx_identity[8] = { 1,0,0,0,  0,1,0,0 };
 
 /* Per-material render state (GXSetZMode / GXSetCullMode). */
 static int s_z_enable = 0;
@@ -184,22 +204,32 @@ static PcPlatVtx s_cur;                  /* vertex under construction        */
 
 static int s_frame_open = 0;             /* is a citro3d frame open to draw into? */
 
+/* GX lighting state bridge — populated each flush and consumed by the
+ * platform layer to configure the PICA hardware lighting unit. */
+GxLightState g_gx_light;
+static void populate_gx_light(void);
+
+/* Defined in pc_3ds_platform.c (vertex ring overflow counter). */
+extern int g_perf_vring_overflow;
+
 static void gx_flush(void) {
     int n = s_cap_n;
     s_in_begin = 0;
     s_cap_n = 0;
     if (n <= 0) return;
+    uint64_t _t0 = pc_plat_ticks();
 
     /* Lazily open the frame on the first geometry of the visual frame. This is
      * what avoids the flashing: frames with no draws never get cleared/presented,
      * so the redundant VIWaitForRetrace calls the game makes show nothing new. */
     if (!s_frame_open) { pc_plat_frame_begin(); s_frame_open = 1; }
 
-    /* Combined transform: POST * Projection * Modelview. */
-    float pm[16], pv[16];
-    mtx_init_identity();
-    mat4_mul(pm, s_proj, s_posmtx[s_cur_mtx]);
-    mat4_mul(pv, POST, pm);
+    /* Combined transform: POST * Projection * Modelview (cached). */
+    if (s_mtx_dirty) {
+        mat4_mul(s_pm_cache, s_proj, s_posmtx[s_cur_mtx]);
+        mat4_mul(s_pv_cache, POST, s_pm_cache);
+        s_mtx_dirty = 0;
+    }
 
     /* Apply this material's depth + cull + alpha-test state to the upcoming draw. */
     pc_plat_set_depth(s_z_enable, s_z_func, s_z_write);
@@ -213,15 +243,14 @@ static void gx_flush(void) {
     extern int g_dbg_draw_tex, g_dbg_draw_notex;
     if (tex) g_dbg_draw_tex++; else g_dbg_draw_notex++;
 
-    /* Normalize emu64's texel-space texcoords via the 2x4 texture matrix.
-     * (J2D uses GX_IDENTITY -> coords already normalized, leave them alone.) */
-    if (tex && s_texgen0_mtx == GX_TEXMTX0) {
-        for (int i = 0; i < n; i++) {
-            float s = s_cap[i].uv[0], t = s_cap[i].uv[1];
-            s_cap[i].uv[0] = s_texmtx[0]*s + s_texmtx[1]*t + s_texmtx[3];
-            s_cap[i].uv[1] = s_texmtx[4]*s + s_texmtx[5]*t + s_texmtx[7];
-        }
-    }
+    /* Upload the 2x4 texture matrix to the vertex shader uniform (GPU-side
+     * transform) instead of transforming every vertex on CPU. */
+    pc_plat_set_texmtx(s_texgen0_mtx == GX_TEXMTX0 ? s_texmtx : s_texmtx_identity);
+
+    /* Bridge GX lighting state to PICA hardware lighting unit (GPU-side,
+     * no per-vertex CPU work). */
+    populate_gx_light();
+    pc_plat_apply_gx_lights();
 
     if (s_prim == GX_QUADS) {
         int tn = 0;
@@ -233,19 +262,25 @@ static void gx_flush(void) {
             s_exp[tn++] = s_cap[q+2];
             s_exp[tn++] = s_cap[q+3];
         }
-        pc_plat_draw_verts(s_exp, tn, PC_PRIM_TRIANGLES, pv, tex, combine);
+        pc_plat_draw_verts(s_exp, tn, PC_PRIM_TRIANGLES, s_pv_cache, tex, combine);
     } else if (s_prim == GX_TRIANGLES) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIANGLES, pv, tex, combine);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIANGLES, s_pv_cache, tex, combine);
     } else if (s_prim == GX_TRIANGLESTRIP) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRISTRIP, pv, tex, combine);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRISTRIP, s_pv_cache, tex, combine);
     } else if (s_prim == GX_TRIANGLEFAN) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIFAN, pv, tex, combine);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIFAN, s_pv_cache, tex, combine);
     }
     /* GX_LINES / GX_POINTS: not drawn during bring-up. */
+    g_perf_verts_drawn += n;
+    g_perf_flush_ticks += pc_plat_ticks() - _t0;
+    g_perf_flush_calls++;
 }
 
 static void commit_pending(void) {
-    if (s_pending && s_cap_n < CAP_MAX) s_cap[s_cap_n++] = s_cur;
+    if (s_pending && s_cap_n < CAP_MAX) {
+        s_cap[s_cap_n] = s_cur;
+        s_cap_n++;
+    }
     s_pending = 0;
 }
 
@@ -297,6 +332,8 @@ void GXColor1u32(u32 clr) {
     GXColor4u8((clr >> 24) & 0xFF, (clr >> 16) & 0xFF, (clr >> 8) & 0xFF, clr & 0xFF);
 }
 
+void GXNormal3f32(float nx, float ny, float nz) { s_cur.normal[0] = nx; s_cur.normal[1] = ny; s_cur.normal[2] = nz; }
+
 void GXTexCoord2f32(float s, float t) { s_cur.uv[0] = s; s_cur.uv[1] = t; }
 void GXTexCoord2s16(s16 s, s16 t)     { GXTexCoord2f32((float)s, (float)t); }
 void GXTexCoord2u8(u8 s, u8 t)        { GXTexCoord2f32((float)s, (float)t); }
@@ -313,6 +350,7 @@ void GXSetProjection(const void* mtx, u32 type) {
     } else { /* GX_ORTHOGRAPHIC */
         s_proj[12] = 0.0f; s_proj[13] = 0.0f; s_proj[14] = 0.0f;  s_proj[15] = 1.0f;
     }
+    s_mtx_dirty = 1;
 }
 
 void GXLoadPosMtxImm(const void* mtx, u32 id) {
@@ -324,12 +362,14 @@ void GXLoadPosMtxImm(const void* mtx, u32 id) {
         s_posmtx[slot][12] = 0.0f; s_posmtx[slot][13] = 0.0f;
         s_posmtx[slot][14] = 0.0f; s_posmtx[slot][15] = 1.0f;
     }
+    s_mtx_dirty = 1;
 }
 
 void GXSetCurrentMtx(u32 id) {
     flush_if_complete();
     u32 slot = id / 3;
     if (slot < 10) s_cur_mtx = (int)slot;
+    s_mtx_dirty = 1;
 }
 
 /* Public wrapper so pc_3ds_tex.c can flush an in-progress batch before changing
@@ -382,6 +422,69 @@ void GXSetBlendMode(u32 type, u32 src_factor, u32 dst_factor, u32 op) {
     s_bl_dst    = (int)dst_factor;
 }
 
+/* ------------------------------------------------------------------ */
+/* Lighting state (GXSetChanCtrl / GXInitLight* / etc.)               */
+/* ------------------------------------------------------------------ */
+#define GX_COLOR0      0
+#define GX_COLOR1      1
+#define GX_ALPHA0      2
+#define GX_ALPHA1      3
+#define GX_COLOR0A0    4
+#define GX_COLOR1A1    5
+#define GX_DF_NONE     0
+#define GX_DF_SIGN     1
+#define GX_DF_CLAMP    2
+#define GX_AF_NONE     0
+#define GX_AF_SPOT     2
+
+static int s_num_chans       = 0;
+static int s_chan_enable[2]  = {0,0};
+static int s_chan_amb_src[2] = {0,0};
+static int s_chan_mat_src[2] = {0,0};
+static int s_chan_light_mask[2] = {0,0};
+static int s_chan_diff_fn[2] = {0,0};
+static int s_chan_attn_fn[2] = {0,0};
+static float s_amb_color[2][4] = {{0,0,0,0},{0,0,0,0}};
+static float s_mat_color[2][4] = {{1,1,1,1},{1,1,1,1}};
+
+typedef struct {
+    float pos[3];
+    float dir[3];            /* original direction (for spot calcs)        */
+    float nd[3];             /* pre-normalized unit direction              */
+    float col[4];
+    float a0,a1,a2;
+    float k0,k1,k2;
+} Light3DS;
+static Light3DS s_lights[8];
+
+/* Unpack a u32 stored as GXColor bytes (LE-safe) into float RGBA. */
+static void unpack_gxcolor(u32 c, float* f) {
+    const u8* b = (const u8*)&c;
+    f[0]=b[0]/255.0f; f[1]=b[1]/255.0f; f[2]=b[2]/255.0f; f[3]=b[3]/255.0f;
+}
+
+/* Populate g_gx_light from the current GX lighting state for the platform
+ * layer to configure the PICA hardware lighting unit. */
+static void populate_gx_light(void) {
+    g_gx_light.num_chans   = s_num_chans;
+    g_gx_light.enabled     = (s_num_chans > 0 && s_chan_enable[0]) ? 1 : 0;
+    g_gx_light.amb_src     = s_chan_amb_src[0];
+    g_gx_light.mat_src     = s_chan_mat_src[0];
+    g_gx_light.light_mask  = s_chan_light_mask[0];
+    g_gx_light.diff_fn     = s_chan_diff_fn[0];
+    g_gx_light.attn_fn     = s_chan_attn_fn[0];
+    memcpy(g_gx_light.amb_color, s_amb_color[0], sizeof(float) * 3);
+    memcpy(g_gx_light.mat_color, s_mat_color[0], sizeof(float) * 3);
+    g_gx_light.num_lights = 8;
+    for (int i = 0; i < 8; i++) {
+        memcpy(g_gx_light.light_pos[i], s_lights[i].pos, sizeof(float) * 3);
+        memcpy(g_gx_light.light_dir[i], s_lights[i].nd,  sizeof(float) * 3);
+        memcpy(g_gx_light.light_col[i], s_lights[i].col, sizeof(float) * 3);
+        memcpy(g_gx_light.light_a[i], &s_lights[i].a0, sizeof(float) * 3);
+        memcpy(g_gx_light.light_k[i], &s_lights[i].k0, sizeof(float) * 3);
+    }
+}
+
 /* --- TEV colour combine (stage 0 only) --- */
 void GXSetTevColorIn(u32 stage, u32 a, u32 b, u32 c, u32 d) {
     if (stage != 0) return;
@@ -398,6 +501,95 @@ void GXSetTevOp(u32 stage, u32 mode) {
         default: /* DECAL/BLEND -> approximate as modulate */
                                   s_tev0_a=CC_ZERO; s_tev0_b=CC_TEXC; s_tev0_c=CC_RASC; s_tev0_d=CC_ZERO; break;
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* Lighting API                                                        */
+/* ------------------------------------------------------------------ */
+/* GXLightObj memory layout (matches GXPriv.h / dolphin's struct) */
+typedef struct { u32 pad[3]; u32 color; float a0,a1,a2; float k0,k1,k2; float px,py,pz; float nx,ny,nz; } LightObj;
+
+static int light_channel_idx(unsigned chan) {
+    switch (chan) {
+        case GX_COLOR0: case GX_ALPHA0: case GX_COLOR0A0: return 0;
+        case GX_COLOR1: case GX_ALPHA1: case GX_COLOR1A1: return 1;
+        default: return -1;
+    }
+}
+
+void GXSetNumChans(unsigned char n) { flush_if_complete(); s_num_chans = n; }
+
+void GXSetChanCtrl(unsigned chan, unsigned char enable, unsigned amb_src, unsigned mat_src,
+                   unsigned light_mask, unsigned diff_fn, unsigned attn_fn) {
+    flush_if_complete();
+    int idx = light_channel_idx(chan);
+    if (idx < 0) return;
+    int combined = (chan == GX_COLOR0A0 || chan == GX_COLOR1A1);
+    int is_alpha = (chan == GX_ALPHA0 || chan == GX_ALPHA1);
+    if (!is_alpha || combined) {
+        s_chan_enable[idx*2]     = enable;
+        s_chan_amb_src[idx*2]    = amb_src;
+        s_chan_mat_src[idx*2]    = mat_src;
+        s_chan_light_mask[idx*2] = light_mask;
+        s_chan_diff_fn[idx*2]    = diff_fn;
+        s_chan_attn_fn[idx*2]    = attn_fn;
+    }
+    if (is_alpha || combined) {
+        s_chan_enable[idx*2+1]     = enable;
+        s_chan_amb_src[idx*2+1]    = amb_src;
+        s_chan_mat_src[idx*2+1]    = mat_src;
+        s_chan_light_mask[idx*2+1] = light_mask;
+        s_chan_diff_fn[idx*2+1]    = diff_fn;
+        s_chan_attn_fn[idx*2+1]    = attn_fn;
+    }
+}
+
+void GXSetChanAmbColor(unsigned chan, unsigned color_packed) {
+    flush_if_complete();
+    int idx = light_channel_idx(chan);
+    if (idx >= 0 && idx < 2) unpack_gxcolor(color_packed, s_amb_color[idx]);
+}
+
+void GXSetChanMatColor(unsigned chan, unsigned color_packed) {
+    flush_if_complete();
+    int idx = light_channel_idx(chan);
+    if (idx >= 0 && idx < 2) unpack_gxcolor(color_packed, s_mat_color[idx]);
+}
+
+void GXInitLightAttn(void* lt, float a0, float a1, float a2, float k0, float k1, float k2) {
+    LightObj* l = (LightObj*)lt;
+    l->a0=a0; l->a1=a1; l->a2=a2; l->k0=k0; l->k1=k1; l->k2=k2;
+}
+
+void GXInitLightColor(void* lt, unsigned color) {
+    ((LightObj*)lt)->color = color;
+}
+
+void GXInitLightDir(void* lt, float nx, float ny, float nz) {
+    LightObj* l = (LightObj*)lt;
+    l->nx=nx; l->ny=ny; l->nz=nz;
+}
+
+void GXInitLightPos(void* lt, float x, float y, float z) {
+    LightObj* l = (LightObj*)lt;
+    l->px=x; l->py=y; l->pz=z;
+}
+
+void GXLoadLightObjImm(void* lt, unsigned light) {
+    flush_if_complete();
+    int slot = -1;
+    for (int i = 0; i < 8; i++) { if (light == (1u<<i)) { slot = i; break; } }
+    if (slot < 0) return;
+    LightObj* l = (LightObj*)lt;
+    s_lights[slot].pos[0]=l->px;  s_lights[slot].pos[1]=l->py;  s_lights[slot].pos[2]=l->pz;
+    s_lights[slot].dir[0]=l->nx;  s_lights[slot].dir[1]=l->ny;  s_lights[slot].dir[2]=l->nz;
+    s_lights[slot].a0=l->a0;      s_lights[slot].a1=l->a1;      s_lights[slot].a2=l->a2;
+    s_lights[slot].k0=l->k0;      s_lights[slot].k1=l->k1;      s_lights[slot].k2=l->k2;
+    unpack_gxcolor(l->color, s_lights[slot].col);
+    /* Pre-normalize direction so the PICA doesn't get a non-unit vector. */
+    float dd = l->nx*l->nx + l->ny*l->ny + l->nz*l->nz;
+    if (dd > 1e-12f) { float inv = 1.0f/sqrtf(dd); s_lights[slot].nd[0]=l->nx*inv; s_lights[slot].nd[1]=l->ny*inv; s_lights[slot].nd[2]=l->nz*inv; }
+    else             { s_lights[slot].nd[0]=0;       s_lights[slot].nd[1]=0;       s_lights[slot].nd[2]=0; }
 }
 
 /* ------------------------------------------------------------------ */
@@ -422,6 +614,19 @@ void VIWaitForRetrace(void) {
     if (s_frame_open) {
         pc_plat_frame_end();         /* present what was drawn */
         s_frame_open = 0;
+
+        /* Frame pacing: delay to match g_pc_fps_target.  Logic-only ticks
+         * (frameskip) have s_frame_open==false so they skip the wait, letting
+         * them batch back-to-back inside a single visual frame period. */
+        if (g_pc_fps_target > 0) {
+            static uint64_t last_present = 0;
+            uint64_t now    = pc_plat_ticks();
+            uint64_t step   = pc_plat_tick_freq() / (uint64_t)g_pc_fps_target;
+            if (last_present && (now - last_present) < step)
+                pc_plat_sleep_ms((int)((step - (now - last_present)) * 1000ULL
+                                       / pc_plat_tick_freq()));
+            last_present = pc_plat_ticks();
+        }
     }
 
     if (!pc_platform_poll_events()) {
@@ -437,9 +642,24 @@ void VIWaitForRetrace(void) {
     if ((s_retrace_count % 30) == 0) {
         extern int g_dbg_load_ok, g_dbg_load_fail, g_dbg_load_skip,
                    g_dbg_load_cached, g_dbg_load_unkfmt;
-        printf("[GFX] draw tex=%d notex=%d | load ok=%d cache=%d fail=%d skip=%d unkfmt=%d\n",
+        uint64_t nonlight_nondraw = g_perf_flush_ticks - g_perf_draw_ticks;
+        uint64_t total = g_perf_fb_ticks + nonlight_nondraw
+                       + g_perf_draw_ticks + g_perf_fe_ticks;
+        unsigned pct_d  = total ? (unsigned)(g_perf_draw_ticks      * 100ULL / total) : 0;
+        unsigned pct_fb = total ? (unsigned)(g_perf_fb_ticks        * 100ULL / total) : 0;
+        unsigned pct_fe = total ? (unsigned)(g_perf_fe_ticks        * 100ULL / total) : 0;
+        unsigned pct_fl = total ? (unsigned)(nonlight_nondraw       * 100ULL / total) : 0;
+        printf("[PERF] draw=%u%%(%dx) flush=%u%% fb=%u%% fe=%u%% vtx=%d ovf=%d\n"
+               "      | tex=%d notex=%d | load ok=%d cache=%d fail=%d skip=%d\n",
+               pct_d, g_perf_draw_calls,
+               pct_fl, pct_fb, pct_fe,
+               g_perf_verts_drawn, g_perf_vring_overflow,
                g_dbg_draw_tex, g_dbg_draw_notex, g_dbg_load_ok, g_dbg_load_cached,
-               g_dbg_load_fail, g_dbg_load_skip, g_dbg_load_unkfmt);
+               g_dbg_load_fail, g_dbg_load_skip);
+        g_perf_flush_ticks = g_perf_draw_ticks = 0;
+        g_perf_fb_ticks = g_perf_fe_ticks = 0;
+        g_perf_flush_calls = g_perf_draw_calls = 0;
+        g_perf_verts_drawn = 0;
         g_dbg_draw_tex = g_dbg_draw_notex = 0;
         g_dbg_load_ok = g_dbg_load_fail = g_dbg_load_skip = 0;
         g_dbg_load_cached = g_dbg_load_unkfmt = 0;

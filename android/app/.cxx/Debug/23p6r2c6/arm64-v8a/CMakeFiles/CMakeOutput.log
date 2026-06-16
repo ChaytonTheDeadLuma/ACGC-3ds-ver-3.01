@@ -1,0 +1,3166 @@
+The target system is: Android - 1 - aarch64
+The host system is: Linux - 6.8.0-106-generic - x86_64
+Compiling the C compiler identification source file "CMakeCCompilerId.c" succeeded.
+Compiler: /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/clang 
+Build flags: -g;-DANDROID;-fdata-sections;-ffunction-sections;-funwind-tables;-fstack-protector-strong;-no-canonical-prefixes;-D_FORTIFY_SOURCE=2;-Wformat;-Werror=format-security;-DPC_BUILD_DATE="android";-DPC_BUILD_HOST="android"
+Id flags: -c;--target=aarch64-none-linux-android26 
+
+The output was:
+0
+
+
+Compilation of the C compiler identification source "CMakeCCompilerId.c" produced "CMakeCCompilerId.o"
+
+The C compiler identification is Clang, found in "/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CompilerIdC/CMakeCCompilerId.o"
+
+Compiling the CXX compiler identification source file "CMakeCXXCompilerId.cpp" succeeded.
+Compiler: /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ 
+Build flags: -g;-DANDROID;-fdata-sections;-ffunction-sections;-funwind-tables;-fstack-protector-strong;-no-canonical-prefixes;-D_FORTIFY_SOURCE=2;-Wformat;-Werror=format-security;;
+Id flags: -c;--target=aarch64-none-linux-android26 
+
+The output was:
+0
+
+
+Compilation of the CXX compiler identification source "CMakeCXXCompilerId.cpp" produced "CMakeCXXCompilerId.o"
+
+The CXX compiler identification is Clang, found in "/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/3.22.1-g37088a8/CompilerIdCXX/CMakeCXXCompilerId.o"
+
+Detecting C compiler ABI info compiled with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_00cd7 && [1/2] Building C object CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o
+Android (8490178, based on r450784d) clang version 14.0.6 (https://android.googlesource.com/toolchain/llvm-project 4c603efb0cca074e9238af8b4106c30add4418f6)
+Target: aarch64-none-linux-android26
+Thread model: posix
+InstalledDir: /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin
+ (in-process)
+ "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" -cc1 -triple aarch64-none-linux-android26 -emit-obj -mrelax-all --mrelax-relocations -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCCompilerABI.c -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=non-leaf -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu generic -target-feature +neon -target-feature +v8a -target-feature +fix-cortex-a53-835769 -target-abi aapcs -fallow-half-arguments-and-returns -mllvm -treat-scalable-fixed-error-as-warning -debug-info-kind=constructor -dwarf-version=4 -debugger-tuning=gdb -v -ffunction-sections -fdata-sections -fcoverage-compilation-dir=/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp -resource-dir /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6 -dependency-file CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o.d -MT CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o -sys-header-deps -D ANDROID -D _FORTIFY_SOURCE=2 -D PC_BUILD_DATE=android -D PC_BUILD_HOST=android -isysroot /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot -internal-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include -internal-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -Wformat -fdebug-compilation-dir=/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp -ferror-limit 19 -stack-protector 2 -fno-signed-char -fgnuc-version=4.2.1 -target-feature +outline-atomics -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o -x c /home/dia/android-sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCCompilerABI.c
+clang -cc1 version 14.0.6 based upon LLVM 14.0.6git default target x86_64-unknown-linux-gnu
+ignoring nonexistent directory "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include"
+#include "..." search starts here:
+#include <...> search starts here:
+ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include
+ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include
+ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android
+ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include
+End of search list.
+[2/2] Linking C executable cmTC_00cd7
+Android (8490178, based on r450784d) clang version 14.0.6 (https://android.googlesource.com/toolchain/llvm-project 4c603efb0cca074e9238af8b4106c30add4418f6)
+Target: aarch64-none-linux-android26
+Thread model: posix
+InstalledDir: /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin
+ "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/ld" --sysroot=/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot -pie -EL --fix-cortex-a53-843419 --warn-shared-textrel -z now -z relro -z max-page-size=4096 --hash-style=gnu --enable-new-dtags --eh-frame-hdr -m aarch64linux -dynamic-linker /system/bin/linker64 -o cmTC_00cd7 /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_dynamic.o -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64 -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26 -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib --build-id=sha1 --no-rosegment --fatal-warnings --gc-sections --no-undefined --gc-sections CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a -l:libunwind.a -ldl -lc /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a -l:libunwind.a -ldl /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtend_android.o
+
+
+
+Parsed C implicit include dir info from above output: rv=done
+  found start of include info
+  found start of implicit include info
+    add: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include]
+    add: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include]
+    add: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android]
+    add: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  end of search list found
+  collapse include dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include]
+  collapse include dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include]
+  collapse include dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android]
+  collapse include dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  implicit include dirs: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+
+
+Parsed C implicit link information from above output:
+  link line regex: [^( *|.*[/\])(ld\.lld|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\]+-)?ld|collect2)[^/\]*( |$)]
+  ignore line: [Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp]
+  ignore line: []
+  ignore line: [Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_00cd7 && [1/2] Building C object CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o]
+  ignore line: [Android (8490178  based on r450784d) clang version 14.0.6 (https://android.googlesource.com/toolchain/llvm-project 4c603efb0cca074e9238af8b4106c30add4418f6)]
+  ignore line: [Target: aarch64-none-linux-android26]
+  ignore line: [Thread model: posix]
+  ignore line: [InstalledDir: /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin]
+  ignore line: [ (in-process)]
+  ignore line: [ "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" -cc1 -triple aarch64-none-linux-android26 -emit-obj -mrelax-all --mrelax-relocations -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCCompilerABI.c -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=non-leaf -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu generic -target-feature +neon -target-feature +v8a -target-feature +fix-cortex-a53-835769 -target-abi aapcs -fallow-half-arguments-and-returns -mllvm -treat-scalable-fixed-error-as-warning -debug-info-kind=constructor -dwarf-version=4 -debugger-tuning=gdb -v -ffunction-sections -fdata-sections -fcoverage-compilation-dir=/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp -resource-dir /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6 -dependency-file CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o.d -MT CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o -sys-header-deps -D ANDROID -D _FORTIFY_SOURCE=2 -D PC_BUILD_DATE=android -D PC_BUILD_HOST=android -isysroot /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot -internal-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include -internal-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -Wformat -fdebug-compilation-dir=/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp -ferror-limit 19 -stack-protector 2 -fno-signed-char -fgnuc-version=4.2.1 -target-feature +outline-atomics -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o -x c /home/dia/android-sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCCompilerABI.c]
+  ignore line: [clang -cc1 version 14.0.6 based upon LLVM 14.0.6git default target x86_64-unknown-linux-gnu]
+  ignore line: [ignoring nonexistent directory "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include"]
+  ignore line: [#include "..." search starts here:]
+  ignore line: [#include <...> search starts here:]
+  ignore line: [ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include]
+  ignore line: [ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include]
+  ignore line: [ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android]
+  ignore line: [ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  ignore line: [End of search list.]
+  ignore line: [[2/2] Linking C executable cmTC_00cd7]
+  ignore line: [Android (8490178  based on r450784d) clang version 14.0.6 (https://android.googlesource.com/toolchain/llvm-project 4c603efb0cca074e9238af8b4106c30add4418f6)]
+  ignore line: [Target: aarch64-none-linux-android26]
+  ignore line: [Thread model: posix]
+  ignore line: [InstalledDir: /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin]
+  link line: [ "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/ld" --sysroot=/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot -pie -EL --fix-cortex-a53-843419 --warn-shared-textrel -z now -z relro -z max-page-size=4096 --hash-style=gnu --enable-new-dtags --eh-frame-hdr -m aarch64linux -dynamic-linker /system/bin/linker64 -o cmTC_00cd7 /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_dynamic.o -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64 -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26 -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib --build-id=sha1 --no-rosegment --fatal-warnings --gc-sections --no-undefined --gc-sections CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a -l:libunwind.a -ldl -lc /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a -l:libunwind.a -ldl /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtend_android.o]
+    arg [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/ld] ==> ignore
+    arg [--sysroot=/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot] ==> ignore
+    arg [-pie] ==> ignore
+    arg [-EL] ==> ignore
+    arg [--fix-cortex-a53-843419] ==> ignore
+    arg [--warn-shared-textrel] ==> ignore
+    arg [-znow] ==> ignore
+    arg [-zrelro] ==> ignore
+    arg [-zmax-page-size=4096] ==> ignore
+    arg [--hash-style=gnu] ==> ignore
+    arg [--enable-new-dtags] ==> ignore
+    arg [--eh-frame-hdr] ==> ignore
+    arg [-m] ==> ignore
+    arg [aarch64linux] ==> ignore
+    arg [-dynamic-linker] ==> ignore
+    arg [/system/bin/linker64] ==> ignore
+    arg [-o] ==> ignore
+    arg [cmTC_00cd7] ==> ignore
+    arg [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_dynamic.o] ==> obj [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_dynamic.o]
+    arg [-L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64] ==> dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64]
+    arg [-L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26] ==> dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26]
+    arg [-L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android] ==> dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android]
+    arg [-L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib] ==> dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+    arg [--build-id=sha1] ==> ignore
+    arg [--no-rosegment] ==> ignore
+    arg [--fatal-warnings] ==> ignore
+    arg [--gc-sections] ==> ignore
+    arg [--no-undefined] ==> ignore
+    arg [--gc-sections] ==> ignore
+    arg [CMakeFiles/cmTC_00cd7.dir/CMakeCCompilerABI.c.o] ==> ignore
+    arg [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a] ==> lib [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a]
+    arg [-l:libunwind.a] ==> lib [-l:libunwind.a]
+    arg [-ldl] ==> lib [dl]
+    arg [-lc] ==> lib [c]
+    arg [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a] ==> lib [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a]
+    arg [-l:libunwind.a] ==> lib [-l:libunwind.a]
+    arg [-ldl] ==> lib [dl]
+    arg [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtend_android.o] ==> obj [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtend_android.o]
+  remove lib [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a]
+  remove lib [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a]
+  collapse library dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64]
+  collapse library dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26]
+  collapse library dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android]
+  collapse library dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+  implicit libs: [-l:libunwind.a;dl;c;-l:libunwind.a;dl]
+  implicit objs: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_dynamic.o;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtend_android.o]
+  implicit dirs: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+  implicit fwks: []
+
+
+Detecting CXX compiler ABI info compiled with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_47a2a && [1/2] Building CXX object CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o
+Android (8490178, based on r450784d) clang version 14.0.6 (https://android.googlesource.com/toolchain/llvm-project 4c603efb0cca074e9238af8b4106c30add4418f6)
+Target: aarch64-none-linux-android26
+Thread model: posix
+InstalledDir: /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin
+ (in-process)
+ "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" -cc1 -triple aarch64-none-linux-android26 -emit-obj -mrelax-all --mrelax-relocations -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=non-leaf -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu generic -target-feature +neon -target-feature +v8a -target-feature +fix-cortex-a53-835769 -target-abi aapcs -fallow-half-arguments-and-returns -mllvm -treat-scalable-fixed-error-as-warning -debug-info-kind=constructor -dwarf-version=4 -debugger-tuning=gdb -v -ffunction-sections -fdata-sections -fcoverage-compilation-dir=/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp -resource-dir /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6 -dependency-file CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o.d -MT CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o -sys-header-deps -D ANDROID -D _FORTIFY_SOURCE=2 -isysroot /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot -internal-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/c++/v1 -internal-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include -internal-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -Wformat -fdeprecated-macro -fdebug-compilation-dir=/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp -ferror-limit 19 -stack-protector 2 -fno-signed-char -fgnuc-version=4.2.1 -fcxx-exceptions -fexceptions -target-feature +outline-atomics -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o -x c++ /home/dia/android-sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCXXCompilerABI.cpp
+clang -cc1 version 14.0.6 based upon LLVM 14.0.6git default target x86_64-unknown-linux-gnu
+ignoring nonexistent directory "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include"
+#include "..." search starts here:
+#include <...> search starts here:
+ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/c++/v1
+ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include
+ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include
+ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android
+ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include
+End of search list.
+[2/2] Linking CXX executable cmTC_47a2a
+Android (8490178, based on r450784d) clang version 14.0.6 (https://android.googlesource.com/toolchain/llvm-project 4c603efb0cca074e9238af8b4106c30add4418f6)
+Target: aarch64-none-linux-android26
+Thread model: posix
+InstalledDir: /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin
+ "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/ld" --sysroot=/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot -pie -EL --fix-cortex-a53-843419 --warn-shared-textrel -z now -z relro -z max-page-size=4096 --hash-style=gnu --enable-new-dtags --eh-frame-hdr -m aarch64linux -dynamic-linker /system/bin/linker64 -o cmTC_47a2a /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_dynamic.o -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64 -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26 -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib --build-id=sha1 --no-rosegment --fatal-warnings --gc-sections --no-undefined --gc-sections CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o -lc++ -lm /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a -l:libunwind.a -ldl -lc /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a -l:libunwind.a -ldl /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtend_android.o
+
+
+
+Parsed CXX implicit include dir info from above output: rv=done
+  found start of include info
+  found start of implicit include info
+    add: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/c++/v1]
+    add: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include]
+    add: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include]
+    add: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android]
+    add: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  end of search list found
+  collapse include dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/c++/v1] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/c++/v1]
+  collapse include dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include]
+  collapse include dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include]
+  collapse include dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android]
+  collapse include dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  implicit include dirs: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/c++/v1;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+
+
+Parsed CXX implicit link information from above output:
+  link line regex: [^( *|.*[/\])(ld\.lld|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\]+-)?ld|collect2)[^/\]*( |$)]
+  ignore line: [Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp]
+  ignore line: []
+  ignore line: [Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_47a2a && [1/2] Building CXX object CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o]
+  ignore line: [Android (8490178  based on r450784d) clang version 14.0.6 (https://android.googlesource.com/toolchain/llvm-project 4c603efb0cca074e9238af8b4106c30add4418f6)]
+  ignore line: [Target: aarch64-none-linux-android26]
+  ignore line: [Thread model: posix]
+  ignore line: [InstalledDir: /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin]
+  ignore line: [ (in-process)]
+  ignore line: [ "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" -cc1 -triple aarch64-none-linux-android26 -emit-obj -mrelax-all --mrelax-relocations -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=non-leaf -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu generic -target-feature +neon -target-feature +v8a -target-feature +fix-cortex-a53-835769 -target-abi aapcs -fallow-half-arguments-and-returns -mllvm -treat-scalable-fixed-error-as-warning -debug-info-kind=constructor -dwarf-version=4 -debugger-tuning=gdb -v -ffunction-sections -fdata-sections -fcoverage-compilation-dir=/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp -resource-dir /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6 -dependency-file CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o.d -MT CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o -sys-header-deps -D ANDROID -D _FORTIFY_SOURCE=2 -isysroot /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot -internal-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/c++/v1 -internal-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include -internal-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include -internal-externc-isystem /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -Wformat -fdeprecated-macro -fdebug-compilation-dir=/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp -ferror-limit 19 -stack-protector 2 -fno-signed-char -fgnuc-version=4.2.1 -fcxx-exceptions -fexceptions -target-feature +outline-atomics -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o -x c++ /home/dia/android-sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCXXCompilerABI.cpp]
+  ignore line: [clang -cc1 version 14.0.6 based upon LLVM 14.0.6git default target x86_64-unknown-linux-gnu]
+  ignore line: [ignoring nonexistent directory "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include"]
+  ignore line: [#include "..." search starts here:]
+  ignore line: [#include <...> search starts here:]
+  ignore line: [ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/c++/v1]
+  ignore line: [ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/include]
+  ignore line: [ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include]
+  ignore line: [ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android]
+  ignore line: [ /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  ignore line: [End of search list.]
+  ignore line: [[2/2] Linking CXX executable cmTC_47a2a]
+  ignore line: [Android (8490178  based on r450784d) clang version 14.0.6 (https://android.googlesource.com/toolchain/llvm-project 4c603efb0cca074e9238af8b4106c30add4418f6)]
+  ignore line: [Target: aarch64-none-linux-android26]
+  ignore line: [Thread model: posix]
+  ignore line: [InstalledDir: /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin]
+  link line: [ "/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/ld" --sysroot=/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot -pie -EL --fix-cortex-a53-843419 --warn-shared-textrel -z now -z relro -z max-page-size=4096 --hash-style=gnu --enable-new-dtags --eh-frame-hdr -m aarch64linux -dynamic-linker /system/bin/linker64 -o cmTC_47a2a /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_dynamic.o -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64 -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26 -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android -L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib --build-id=sha1 --no-rosegment --fatal-warnings --gc-sections --no-undefined --gc-sections CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o -lc++ -lm /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a -l:libunwind.a -ldl -lc /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a -l:libunwind.a -ldl /home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtend_android.o]
+    arg [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin/ld] ==> ignore
+    arg [--sysroot=/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot] ==> ignore
+    arg [-pie] ==> ignore
+    arg [-EL] ==> ignore
+    arg [--fix-cortex-a53-843419] ==> ignore
+    arg [--warn-shared-textrel] ==> ignore
+    arg [-znow] ==> ignore
+    arg [-zrelro] ==> ignore
+    arg [-zmax-page-size=4096] ==> ignore
+    arg [--hash-style=gnu] ==> ignore
+    arg [--enable-new-dtags] ==> ignore
+    arg [--eh-frame-hdr] ==> ignore
+    arg [-m] ==> ignore
+    arg [aarch64linux] ==> ignore
+    arg [-dynamic-linker] ==> ignore
+    arg [/system/bin/linker64] ==> ignore
+    arg [-o] ==> ignore
+    arg [cmTC_47a2a] ==> ignore
+    arg [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_dynamic.o] ==> obj [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_dynamic.o]
+    arg [-L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64] ==> dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64]
+    arg [-L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26] ==> dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26]
+    arg [-L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android] ==> dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android]
+    arg [-L/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib] ==> dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+    arg [--build-id=sha1] ==> ignore
+    arg [--no-rosegment] ==> ignore
+    arg [--fatal-warnings] ==> ignore
+    arg [--gc-sections] ==> ignore
+    arg [--no-undefined] ==> ignore
+    arg [--gc-sections] ==> ignore
+    arg [CMakeFiles/cmTC_47a2a.dir/CMakeCXXCompilerABI.cpp.o] ==> ignore
+    arg [-lc++] ==> lib [c++]
+    arg [-lm] ==> lib [m]
+    arg [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a] ==> lib [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a]
+    arg [-l:libunwind.a] ==> lib [-l:libunwind.a]
+    arg [-ldl] ==> lib [dl]
+    arg [-lc] ==> lib [c]
+    arg [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a] ==> lib [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a]
+    arg [-l:libunwind.a] ==> lib [-l:libunwind.a]
+    arg [-ldl] ==> lib [dl]
+    arg [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtend_android.o] ==> obj [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtend_android.o]
+  remove lib [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a]
+  remove lib [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/libclang_rt.builtins-aarch64-android.a]
+  collapse library dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64]
+  collapse library dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26]
+  collapse library dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android]
+  collapse library dir [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib] ==> [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+  implicit libs: [c++;m;-l:libunwind.a;dl;c;-l:libunwind.a;dl]
+  implicit objs: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtbegin_dynamic.o;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/crtend_android.o]
+  implicit dirs: [/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android;/home/dia/android-sdk/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+  implicit fwks: []
+
+
+Performing C SOURCE FILE Test CHECK_CPU_ARCHITECTURE_ARM64 succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_6e108 && [1/2] Building C object CMakeFiles/cmTC_6e108.dir/src.c.o
+[2/2] Linking C executable cmTC_6e108
+
+
+Source file was:
+
+int main(int argc, char *argv[]) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+  return 0;
+#else
+  choke
+#endif
+}
+
+Performing C SOURCE FILE Test HAVE_GCC_WALL succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_95709 && [1/2] Building C object CMakeFiles/cmTC_95709.dir/src.c.o
+[2/2] Linking C executable cmTC_95709
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test HAVE_GCC_NO_STRICT_ALIASING succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_2f1e1 && [1/2] Building C object CMakeFiles/cmTC_2f1e1.dir/src.c.o
+[2/2] Linking C executable cmTC_2f1e1
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test HAVE_GCC_WDECLARATION_AFTER_STATEMENT succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_d0454 && [1/2] Building C object CMakeFiles/cmTC_d0454.dir/src.c.o
+[2/2] Linking C executable cmTC_d0454
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test HAVE_GCC_ATOMICS succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_61687 && [1/2] Building C object CMakeFiles/cmTC_61687.dir/src.c.o
+[2/2] Linking C executable cmTC_61687
+
+
+Source file was:
+int main(int argc, char **argv) {
+        int a;
+        void *x, *y, *z;
+        __sync_lock_test_and_set(&a, 4);
+        __sync_lock_test_and_set(&x, y);
+        __sync_fetch_and_add(&a, 1);
+        __sync_bool_compare_and_swap(&a, 5, 10);
+        __sync_bool_compare_and_swap(&x, y, z);
+        return 0; }
+Performing C SOURCE FILE Test HAVE_GCC_FVISIBILITY succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_c6b63 && [1/2] Building C object CMakeFiles/cmTC_c6b63.dir/src.c.o
+[2/2] Linking C executable cmTC_c6b63
+
+
+Source file was:
+
+      #if !defined(__GNUC__) || __GNUC__ < 4
+      #error SDL only uses visibility attributes in GCC 4 or newer
+      #endif
+      int main(int argc, char **argv) { return 0; }
+Performing C SOURCE FILE Test HAVE_GCC_WSHADOW succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_cd748 && [1/2] Building C object CMakeFiles/cmTC_cd748.dir/src.c.o
+[2/2] Linking C executable cmTC_cd748
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test HAVE_GCC_WUNUSED_LOCAL_TYPEDEFS succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_9e687 && [1/2] Building C object CMakeFiles/cmTC_9e687.dir/src.c.o
+[2/2] Linking C executable cmTC_9e687
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test HAVE_NO_UNDEFINED succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_57797 && [1/2] Building C object CMakeFiles/cmTC_57797.dir/src.c.o
+clang: warning: -Wl,--no-undefined: 'linker' input unused [-Wunused-command-line-argument]
+[2/2] Linking C executable cmTC_57797
+
+
+Source file was:
+int main(void) { return 0; }
+Determining if the include file ctype.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_3f56d && [1/2] Building C object CMakeFiles/cmTC_3f56d.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_3f56d
+
+
+
+Determining if the include file float.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_c1656 && [1/2] Building C object CMakeFiles/cmTC_c1656.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_c1656
+
+
+
+Determining if the include file iconv.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_d66b6 && [1/2] Building C object CMakeFiles/cmTC_d66b6.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_d66b6
+
+
+
+Determining if the include file inttypes.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_1d440 && [1/2] Building C object CMakeFiles/cmTC_1d440.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_1d440
+
+
+
+Determining if the include file limits.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_235b9 && [1/2] Building C object CMakeFiles/cmTC_235b9.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_235b9
+
+
+
+Determining if the include file malloc.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_f08e7 && [1/2] Building C object CMakeFiles/cmTC_f08e7.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_f08e7
+
+
+
+Determining if the include file math.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_17d66 && [1/2] Building C object CMakeFiles/cmTC_17d66.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_17d66
+
+
+
+Determining if the include file memory.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_0db38 && [1/2] Building C object CMakeFiles/cmTC_0db38.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_0db38
+
+
+
+Determining if the include file signal.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_c28cd && [1/2] Building C object CMakeFiles/cmTC_c28cd.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_c28cd
+
+
+
+Determining if the include file stdarg.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_224c4 && [1/2] Building C object CMakeFiles/cmTC_224c4.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_224c4
+
+
+
+Determining if the include file stddef.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_be44d && [1/2] Building C object CMakeFiles/cmTC_be44d.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_be44d
+
+
+
+Determining if the include file stdint.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_444c2 && [1/2] Building C object CMakeFiles/cmTC_444c2.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_444c2
+
+
+
+Determining if the include file stdio.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_b0507 && [1/2] Building C object CMakeFiles/cmTC_b0507.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_b0507
+
+
+
+Determining if the include file stdlib.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_58d8c && [1/2] Building C object CMakeFiles/cmTC_58d8c.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_58d8c
+
+
+
+Determining if the include file string.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_0fbf0 && [1/2] Building C object CMakeFiles/cmTC_0fbf0.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_0fbf0
+
+
+
+Determining if the include file strings.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_03b8a && [1/2] Building C object CMakeFiles/cmTC_03b8a.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_03b8a
+
+
+
+Determining if the include file sys/types.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_f3ce9 && [1/2] Building C object CMakeFiles/cmTC_f3ce9.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_f3ce9
+
+
+
+Determining if the include file wchar.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_bdb39 && [1/2] Building C object CMakeFiles/cmTC_bdb39.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_bdb39
+
+
+
+Determining if the include file linux/input.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_23367 && [1/2] Building C object CMakeFiles/cmTC_23367.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_23367
+
+
+
+Determining if files stddef.h;stdarg.h;stdlib.h;string.h;stdio.h;wchar.h;float.h exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_40352 && [1/2] Building C object CMakeFiles/cmTC_40352.dir/STDC_HEADERS.c.o
+[2/2] Linking C executable cmTC_40352
+
+
+
+Determining if the M_PI exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_5f0ef && [1/2] Building C object CMakeFiles/cmTC_5f0ef.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_5f0ef
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef M_PI
+  return ((int*)(&M_PI))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Performing C SOURCE FILE Test HAVE_MPROTECT succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_51bac && [1/2] Building C object CMakeFiles/cmTC_51bac.dir/src.c.o
+[2/2] Linking C executable cmTC_51bac
+
+
+Source file was:
+#include <sys/types.h>
+                             #include <sys/mman.h>
+                             int main(void) { return 0; }
+Determining if the strtod exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_b2597 && [1/2] Building C object CMakeFiles/cmTC_b2597.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_b2597
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strtod
+  return ((int*)(&strtod))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the malloc exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_65463 && [1/2] Building C object CMakeFiles/cmTC_65463.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_65463
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef malloc
+  return ((int*)(&malloc))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the calloc exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_67563 && [1/2] Building C object CMakeFiles/cmTC_67563.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_67563
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef calloc
+  return ((int*)(&calloc))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the realloc exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_e5ef2 && [1/2] Building C object CMakeFiles/cmTC_e5ef2.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_e5ef2
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef realloc
+  return ((int*)(&realloc))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the free exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_7f774 && [1/2] Building C object CMakeFiles/cmTC_7f774.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_7f774
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef free
+  return ((int*)(&free))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the getenv exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_cfaf3 && [1/2] Building C object CMakeFiles/cmTC_cfaf3.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_cfaf3
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef getenv
+  return ((int*)(&getenv))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the setenv exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_79f37 && [1/2] Building C object CMakeFiles/cmTC_79f37.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_79f37
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef setenv
+  return ((int*)(&setenv))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the putenv exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_a62fd && [1/2] Building C object CMakeFiles/cmTC_a62fd.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_a62fd
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef putenv
+  return ((int*)(&putenv))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the unsetenv exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_cb3c8 && [1/2] Building C object CMakeFiles/cmTC_cb3c8.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_cb3c8
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef unsetenv
+  return ((int*)(&unsetenv))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the bsearch exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_1d3ef && [1/2] Building C object CMakeFiles/cmTC_1d3ef.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_1d3ef
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef bsearch
+  return ((int*)(&bsearch))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the qsort exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_9aecd && [1/2] Building C object CMakeFiles/cmTC_9aecd.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_9aecd
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef qsort
+  return ((int*)(&qsort))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the abs exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_a5640 && [1/2] Building C object CMakeFiles/cmTC_a5640.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_a5640
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef abs
+  return ((int*)(&abs))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the bcopy exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_93b78 && [1/2] Building C object CMakeFiles/cmTC_93b78.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_93b78
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef bcopy
+  return ((int*)(&bcopy))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the memset exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_25e1e && [1/2] Building C object CMakeFiles/cmTC_25e1e.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_25e1e
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef memset
+  return ((int*)(&memset))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the memcpy exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_71ee4 && [1/2] Building C object CMakeFiles/cmTC_71ee4.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_71ee4
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef memcpy
+  return ((int*)(&memcpy))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the memmove exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_26f7e && [1/2] Building C object CMakeFiles/cmTC_26f7e.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_26f7e
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef memmove
+  return ((int*)(&memmove))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the memcmp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_f4291 && [1/2] Building C object CMakeFiles/cmTC_f4291.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_f4291
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef memcmp
+  return ((int*)(&memcmp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strlen exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_c6756 && [1/2] Building C object CMakeFiles/cmTC_c6756.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_c6756
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strlen
+  return ((int*)(&strlen))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strlcpy exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_098fb && [1/2] Building C object CMakeFiles/cmTC_098fb.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_098fb
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strlcpy
+  return ((int*)(&strlcpy))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strlcat exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_e2c31 && [1/2] Building C object CMakeFiles/cmTC_e2c31.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_e2c31
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strlcat
+  return ((int*)(&strlcat))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strchr exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_3aeb3 && [1/2] Building C object CMakeFiles/cmTC_3aeb3.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_3aeb3
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strchr
+  return ((int*)(&strchr))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strrchr exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_d77a8 && [1/2] Building C object CMakeFiles/cmTC_d77a8.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_d77a8
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strrchr
+  return ((int*)(&strrchr))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strstr exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_55f10 && [1/2] Building C object CMakeFiles/cmTC_55f10.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_55f10
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strstr
+  return ((int*)(&strstr))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strtok_r exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_f7662 && [1/2] Building C object CMakeFiles/cmTC_f7662.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_f7662
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strtok_r
+  return ((int*)(&strtok_r))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strtol exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_4ac97 && [1/2] Building C object CMakeFiles/cmTC_4ac97.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_4ac97
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strtol
+  return ((int*)(&strtol))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strtoul exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_34ee7 && [1/2] Building C object CMakeFiles/cmTC_34ee7.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_34ee7
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strtoul
+  return ((int*)(&strtoul))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strtoll exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_1037d && [1/2] Building C object CMakeFiles/cmTC_1037d.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_1037d
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strtoll
+  return ((int*)(&strtoll))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strtoull exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_3f70b && [1/2] Building C object CMakeFiles/cmTC_3f70b.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_3f70b
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strtoull
+  return ((int*)(&strtoull))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the atoi exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_8acc0 && [1/2] Building C object CMakeFiles/cmTC_8acc0.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_8acc0
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef atoi
+  return ((int*)(&atoi))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the atof exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_71f40 && [1/2] Building C object CMakeFiles/cmTC_71f40.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_71f40
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef atof
+  return ((int*)(&atof))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strcmp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_121f0 && [1/2] Building C object CMakeFiles/cmTC_121f0.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_121f0
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strcmp
+  return ((int*)(&strcmp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strncmp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_18607 && [1/2] Building C object CMakeFiles/cmTC_18607.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_18607
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strncmp
+  return ((int*)(&strncmp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strcasecmp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_a03ed && [1/2] Building C object CMakeFiles/cmTC_a03ed.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_a03ed
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strcasecmp
+  return ((int*)(&strcasecmp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strncasecmp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_20638 && [1/2] Building C object CMakeFiles/cmTC_20638.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_20638
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strncasecmp
+  return ((int*)(&strncasecmp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the strcasestr exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_aba5a && [1/2] Building C object CMakeFiles/cmTC_aba5a.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_aba5a
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef strcasestr
+  return ((int*)(&strcasestr))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the wcscmp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_128d6 && [1/2] Building C object CMakeFiles/cmTC_128d6.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_128d6
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef wcscmp
+  return ((int*)(&wcscmp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the wcsdup exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_16b1b && [1/2] Building C object CMakeFiles/cmTC_16b1b.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_16b1b
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef wcsdup
+  return ((int*)(&wcsdup))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the wcslcat exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_a5f8f && [1/2] Building C object CMakeFiles/cmTC_a5f8f.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_a5f8f
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef wcslcat
+  return ((int*)(&wcslcat))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the wcslcpy exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_e3aaf && [1/2] Building C object CMakeFiles/cmTC_e3aaf.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_e3aaf
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef wcslcpy
+  return ((int*)(&wcslcpy))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the wcslen exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_faecd && [1/2] Building C object CMakeFiles/cmTC_faecd.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_faecd
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef wcslen
+  return ((int*)(&wcslen))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the wcsncmp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_a79ca && [1/2] Building C object CMakeFiles/cmTC_a79ca.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_a79ca
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef wcsncmp
+  return ((int*)(&wcsncmp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the wcsstr exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_1cd9c && [1/2] Building C object CMakeFiles/cmTC_1cd9c.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_1cd9c
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef wcsstr
+  return ((int*)(&wcsstr))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the wcscasecmp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_aa235 && [1/2] Building C object CMakeFiles/cmTC_aa235.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_aa235
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef wcscasecmp
+  return ((int*)(&wcscasecmp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the wcsncasecmp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_9cce4 && [1/2] Building C object CMakeFiles/cmTC_9cce4.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_9cce4
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef wcsncasecmp
+  return ((int*)(&wcsncasecmp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the sscanf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_bafae && [1/2] Building C object CMakeFiles/cmTC_bafae.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_bafae
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef sscanf
+  return ((int*)(&sscanf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the vsscanf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_b0c3f && [1/2] Building C object CMakeFiles/cmTC_b0c3f.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_b0c3f
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef vsscanf
+  return ((int*)(&vsscanf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the vsnprintf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_a424f && [1/2] Building C object CMakeFiles/cmTC_a424f.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_a424f
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef vsnprintf
+  return ((int*)(&vsnprintf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the fopen64 exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_357a5 && [1/2] Building C object CMakeFiles/cmTC_357a5.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_357a5
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef fopen64
+  return ((int*)(&fopen64))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the fseeko exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_03f16 && [1/2] Building C object CMakeFiles/cmTC_03f16.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_03f16
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef fseeko
+  return ((int*)(&fseeko))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the fseeko64 exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_596c4 && [1/2] Building C object CMakeFiles/cmTC_596c4.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_596c4
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef fseeko64
+  return ((int*)(&fseeko64))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the _Exit exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_69e8f && [1/2] Building C object CMakeFiles/cmTC_69e8f.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_69e8f
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <float.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef _Exit
+  return ((int*)(&_Exit))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the sigaction exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_7332c && [1/2] Building C object CMakeFiles/cmTC_7332c.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_7332c
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <signal.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef sigaction
+  return ((int*)(&sigaction))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the setjmp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_aadee && [1/2] Building C object CMakeFiles/cmTC_aadee.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_aadee
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <setjmp.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef setjmp
+  return ((int*)(&setjmp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the nanosleep exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_b8dee && [1/2] Building C object CMakeFiles/cmTC_b8dee.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_b8dee
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <time.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef nanosleep
+  return ((int*)(&nanosleep))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the sysconf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_f9971 && [1/2] Building C object CMakeFiles/cmTC_f9971.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_f9971
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <unistd.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef sysconf
+  return ((int*)(&sysconf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the getauxval exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_4b885 && [1/2] Building C object CMakeFiles/cmTC_4b885.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_4b885
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <sys/auxv.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef getauxval
+  return ((int*)(&getauxval))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the poll exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_d97a6 && [1/2] Building C object CMakeFiles/cmTC_d97a6.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_d97a6
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <poll.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef poll
+  return ((int*)(&poll))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the function pow exists in the m passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_31e66 && [1/2] Building C object CMakeFiles/cmTC_31e66.dir/CheckFunctionExists.c.o
+/home/dia/android-sdk/cmake/3.22.1/share/cmake-3.22/Modules/CheckFunctionExists.c:7:3: warning: incompatible redeclaration of library function 'pow' [-Wincompatible-library-redeclaration]
+  CHECK_FUNCTION_EXISTS(void);
+  ^
+<command line>:5:31: note: expanded from here
+#define CHECK_FUNCTION_EXISTS pow
+                              ^
+/home/dia/android-sdk/cmake/3.22.1/share/cmake-3.22/Modules/CheckFunctionExists.c:7:3: note: 'pow' is a builtin with type 'double (double, double)'
+<command line>:5:31: note: expanded from here
+#define CHECK_FUNCTION_EXISTS pow
+                              ^
+1 warning generated.
+[2/2] Linking C executable cmTC_31e66
+
+
+
+Determining if the atan exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_b1a13 && [1/2] Building C object CMakeFiles/cmTC_b1a13.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_b1a13
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef atan
+  return ((int*)(&atan))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the atan2 exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_00306 && [1/2] Building C object CMakeFiles/cmTC_00306.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_00306
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef atan2
+  return ((int*)(&atan2))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the atanf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_0a024 && [1/2] Building C object CMakeFiles/cmTC_0a024.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_0a024
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef atanf
+  return ((int*)(&atanf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the atan2f exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_efe02 && [1/2] Building C object CMakeFiles/cmTC_efe02.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_efe02
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef atan2f
+  return ((int*)(&atan2f))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the ceil exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_b2171 && [1/2] Building C object CMakeFiles/cmTC_b2171.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_b2171
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef ceil
+  return ((int*)(&ceil))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the ceilf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_db543 && [1/2] Building C object CMakeFiles/cmTC_db543.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_db543
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef ceilf
+  return ((int*)(&ceilf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the copysign exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_dd52d && [1/2] Building C object CMakeFiles/cmTC_dd52d.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_dd52d
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef copysign
+  return ((int*)(&copysign))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the copysignf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_d2d7b && [1/2] Building C object CMakeFiles/cmTC_d2d7b.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_d2d7b
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef copysignf
+  return ((int*)(&copysignf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the cos exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_721b8 && [1/2] Building C object CMakeFiles/cmTC_721b8.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_721b8
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef cos
+  return ((int*)(&cos))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the cosf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_ea258 && [1/2] Building C object CMakeFiles/cmTC_ea258.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_ea258
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef cosf
+  return ((int*)(&cosf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the exp exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_9dd7d && [1/2] Building C object CMakeFiles/cmTC_9dd7d.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_9dd7d
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef exp
+  return ((int*)(&exp))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the expf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_5eb4b && [1/2] Building C object CMakeFiles/cmTC_5eb4b.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_5eb4b
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef expf
+  return ((int*)(&expf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the fabs exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_5c826 && [1/2] Building C object CMakeFiles/cmTC_5c826.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_5c826
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef fabs
+  return ((int*)(&fabs))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the fabsf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_948f3 && [1/2] Building C object CMakeFiles/cmTC_948f3.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_948f3
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef fabsf
+  return ((int*)(&fabsf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the floor exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_7837d && [1/2] Building C object CMakeFiles/cmTC_7837d.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_7837d
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef floor
+  return ((int*)(&floor))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the floorf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_3facc && [1/2] Building C object CMakeFiles/cmTC_3facc.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_3facc
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef floorf
+  return ((int*)(&floorf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the fmod exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_24298 && [1/2] Building C object CMakeFiles/cmTC_24298.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_24298
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef fmod
+  return ((int*)(&fmod))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the fmodf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_1c31a && [1/2] Building C object CMakeFiles/cmTC_1c31a.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_1c31a
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef fmodf
+  return ((int*)(&fmodf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the log exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_782c3 && [1/2] Building C object CMakeFiles/cmTC_782c3.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_782c3
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef log
+  return ((int*)(&log))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the logf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_c6ba8 && [1/2] Building C object CMakeFiles/cmTC_c6ba8.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_c6ba8
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef logf
+  return ((int*)(&logf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the log10 exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_9cc4c && [1/2] Building C object CMakeFiles/cmTC_9cc4c.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_9cc4c
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef log10
+  return ((int*)(&log10))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the log10f exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_8c038 && [1/2] Building C object CMakeFiles/cmTC_8c038.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_8c038
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef log10f
+  return ((int*)(&log10f))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the lround exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_ab0bf && [1/2] Building C object CMakeFiles/cmTC_ab0bf.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_ab0bf
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef lround
+  return ((int*)(&lround))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the lroundf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_8103a && [1/2] Building C object CMakeFiles/cmTC_8103a.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_8103a
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef lroundf
+  return ((int*)(&lroundf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the pow exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_d19cc && [1/2] Building C object CMakeFiles/cmTC_d19cc.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_d19cc
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef pow
+  return ((int*)(&pow))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the powf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_bc1ea && [1/2] Building C object CMakeFiles/cmTC_bc1ea.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_bc1ea
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef powf
+  return ((int*)(&powf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the round exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_49443 && [1/2] Building C object CMakeFiles/cmTC_49443.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_49443
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef round
+  return ((int*)(&round))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the roundf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_bdb3f && [1/2] Building C object CMakeFiles/cmTC_bdb3f.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_bdb3f
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef roundf
+  return ((int*)(&roundf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the scalbn exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_4e93c && [1/2] Building C object CMakeFiles/cmTC_4e93c.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_4e93c
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef scalbn
+  return ((int*)(&scalbn))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the scalbnf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_2e8be && [1/2] Building C object CMakeFiles/cmTC_2e8be.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_2e8be
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef scalbnf
+  return ((int*)(&scalbnf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the sin exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_59266 && [1/2] Building C object CMakeFiles/cmTC_59266.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_59266
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef sin
+  return ((int*)(&sin))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the sinf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_fda45 && [1/2] Building C object CMakeFiles/cmTC_fda45.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_fda45
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef sinf
+  return ((int*)(&sinf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the sqrt exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_3b3de && [1/2] Building C object CMakeFiles/cmTC_3b3de.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_3b3de
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef sqrt
+  return ((int*)(&sqrt))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the sqrtf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_685ec && [1/2] Building C object CMakeFiles/cmTC_685ec.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_685ec
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef sqrtf
+  return ((int*)(&sqrtf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the tan exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_2181c && [1/2] Building C object CMakeFiles/cmTC_2181c.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_2181c
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef tan
+  return ((int*)(&tan))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the tanf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_19896 && [1/2] Building C object CMakeFiles/cmTC_19896.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_19896
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef tanf
+  return ((int*)(&tanf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the acos exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_5b8ae && [1/2] Building C object CMakeFiles/cmTC_5b8ae.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_5b8ae
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef acos
+  return ((int*)(&acos))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the acosf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_f691e && [1/2] Building C object CMakeFiles/cmTC_f691e.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_f691e
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef acosf
+  return ((int*)(&acosf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the asin exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_0b8c1 && [1/2] Building C object CMakeFiles/cmTC_0b8c1.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_0b8c1
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef asin
+  return ((int*)(&asin))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the asinf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_0f9bc && [1/2] Building C object CMakeFiles/cmTC_0f9bc.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_0f9bc
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef asinf
+  return ((int*)(&asinf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the trunc exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_b71b8 && [1/2] Building C object CMakeFiles/cmTC_b71b8.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_b71b8
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef trunc
+  return ((int*)(&trunc))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the truncf exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_a7146 && [1/2] Building C object CMakeFiles/cmTC_a7146.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_a7146
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef truncf
+  return ((int*)(&truncf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the include file alloca.h exists passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_f4b86 && [1/2] Building C object CMakeFiles/cmTC_f4b86.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_f4b86
+
+
+
+Determining if the alloca exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_31c7a && [1/2] Building C object CMakeFiles/cmTC_31c7a.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_31c7a
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <alloca.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef alloca
+  return ((int*)(&alloca))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the alloca exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_d0566 && [1/2] Building C object CMakeFiles/cmTC_d0566.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_d0566
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <stdlib.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef alloca
+  return ((int*)(&alloca))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Performing C SOURCE FILE Test HAVE_SA_SIGACTION succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_6de95 && [1/2] Building C object CMakeFiles/cmTC_6de95.dir/src.c.o
+[2/2] Linking C executable cmTC_6de95
+
+
+Source file was:
+
+#include <signal.h>
+
+int main()
+{
+  (void)sizeof(((struct sigaction *)0)->sa_sigaction);
+  return 0;
+}
+
+Determining if the dlopen exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_ca31a && [1/2] Building C object CMakeFiles/cmTC_ca31a.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_ca31a
+
+
+File /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <dlfcn.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef dlopen
+  return ((int*)(&dlopen))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Performing C SOURCE FILE Test HAVE_O_CLOEXEC succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_3dce8 && [1/2] Building C object CMakeFiles/cmTC_3dce8.dir/src.c.o
+[2/2] Linking C executable cmTC_3dce8
+
+
+Source file was:
+
+    #include <fcntl.h>
+    int flag = O_CLOEXEC;
+    int main(int argc, char **argv) { return 0; }
+Performing C SOURCE FILE Test VULKAN_PASSED_ANDROID_CHECKS succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_ccaf6 && [1/2] Building C object CMakeFiles/cmTC_ccaf6.dir/src.c.o
+[2/2] Linking C executable cmTC_ccaf6
+
+
+Source file was:
+
+      #if defined(__ARM_ARCH) && __ARM_ARCH < 7
+      #error Vulkan doesn't work on this configuration
+      #endif
+      int main(int argc, char **argv) { return 0; }
+      
+Performing C SOURCE FILE Test HAVE_PTHREADS succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_1012b && [1/2] Building C object CMakeFiles/cmTC_1012b.dir/src.c.o
+[2/2] Linking C executable cmTC_1012b
+
+
+Source file was:
+
+      #include <pthread.h>
+      int main(int argc, char** argv) {
+        pthread_attr_t type;
+        pthread_attr_init(&type);
+        return 0;
+      }
+Performing C SOURCE FILE Test HAVE_RECURSIVE_MUTEXES succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_929c5 && [1/2] Building C object CMakeFiles/cmTC_929c5.dir/src.c.o
+[2/2] Linking C executable cmTC_929c5
+
+
+Source file was:
+
+        #include <pthread.h>
+        int main(int argc, char **argv) {
+          pthread_mutexattr_t attr;
+          pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+          return 0;
+        }
+Performing C SOURCE FILE Test HAVE_PTHREADS_SEM succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_d92ac && [1/2] Building C object CMakeFiles/cmTC_d92ac.dir/src.c.o
+[2/2] Linking C executable cmTC_d92ac
+
+
+Source file was:
+#include <pthread.h>
+                                 #include <semaphore.h>
+                                 int main(int argc, char **argv) { return 0; }
+Performing C SOURCE FILE Test HAVE_SEM_TIMEDWAIT succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_bd269 && [1/2] Building C object CMakeFiles/cmTC_bd269.dir/src.c.o
+[2/2] Linking C executable cmTC_bd269
+
+
+Source file was:
+
+              #include <pthread.h>
+              #include <semaphore.h>
+              int main(int argc, char **argv) {
+                  sem_timedwait(NULL, NULL);
+                  return 0;
+              }
+Determining if files pthread.h exist passed with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_a5bf5 && [1/2] Building C object CMakeFiles/cmTC_a5bf5.dir/HAVE_PTHREAD_H.c.o
+[2/2] Linking C executable cmTC_a5bf5
+
+
+
+Performing C SOURCE FILE Test HAVE_PTHREAD_SETNAME_NP succeeded with the following output:
+Change Dir: /home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/23p6r2c6/arm64-v8a/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/home/dia/android-sdk/cmake/3.22.1/bin/ninja cmTC_56330 && [1/2] Building C object CMakeFiles/cmTC_56330.dir/src.c.o
+[2/2] Linking C executable cmTC_56330
+
+
+Source file was:
+
+            #include <pthread.h>
+            int main(int argc, char **argv) {
+              #ifdef __APPLE__
+              pthread_setname_np("");
+              #else
+              pthread_setname_np(pthread_self(),"");
+              #endif
+              return 0;
+            }

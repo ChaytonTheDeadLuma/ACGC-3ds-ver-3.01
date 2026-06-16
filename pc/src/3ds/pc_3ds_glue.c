@@ -17,7 +17,7 @@ int g_pc_render_h = 240;
 void pc_platform_update_window_size(void) {}
 
 /* --- frame pacing / overrides --- */
-int g_pc_fps_target      = 30;
+int g_pc_fps_target      = 20;
 int g_pc_frameskip_active = 0;
 int g_pc_time_override   = -1;
 int g_pc_min_override    = -1;

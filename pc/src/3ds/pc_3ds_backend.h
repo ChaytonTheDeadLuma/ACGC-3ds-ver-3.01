@@ -14,6 +14,13 @@
 extern "C" {
 #endif
 
+/* --- HID state captured by pc_3ds_main for pc_3ds_pad --- */
+extern uint32_t g_hid_keys_held;
+extern int16_t  g_hid_circle_x;
+extern int16_t  g_hid_circle_y;
+extern int16_t  g_hid_cstick_x;
+extern int16_t  g_hid_cstick_y;
+
 /* --- Timing (ARM11 system tick) --- */
 uint64_t pc_plat_ticks(void);      /* monotonic tick counter            */
 uint64_t pc_plat_tick_freq(void);  /* ticks per second (SYSCLOCK_ARM11) */
@@ -32,12 +39,36 @@ void pc_plat_frame_end(void);      /* present */
 void pc_plat_set_clear_color(uint32_t rgba);
 void pc_plat_draw_test(void);      /* hardcoded test triangle (bring-up) */
 
+/* --- GX lighting state bridge (GX backend → citro3d platform layer) --- */
+/* Populated by pc_3ds_gx.c before each flush; consumed by pc_plat_apply_gx_lights(). */
+typedef struct {
+    int num_chans;
+    int enabled;
+    int amb_src;
+    int mat_src;
+    int light_mask;
+    int diff_fn;
+    int attn_fn;
+    float amb_color[3];
+    float mat_color[3];
+    int num_lights;
+    float light_pos[8][3];
+    float light_dir[8][3];
+    float light_col[8][3];
+    float light_a[8][3];
+    float light_k[8][3];
+} GxLightState;
+
+extern GxLightState g_gx_light;
+
 /* --- Captured GX geometry --- */
-/* Vertex layout the Picasso shader expects (v0=pos, v1=color, v2=texcoord).
+/* Vertex layout the Picasso shader expects
+ * (v0=pos, v3=normal, v1=color, v2=texcoord).
  * Plain floats only — shared between the decomp-side GX backend and the
  * citro3d platform layer without leaking libctru/citro3d types. */
 typedef struct {
     float pos[3];
+    float normal[3];
     float color[4];
     float uv[2];
 } PcPlatVtx;
@@ -64,6 +95,10 @@ enum {
     PC_CB_REPLACE_COLOR,  /* vertex colour only (untextured)    */
 };
 
+/* Configure PICA hardware lighting from the current GX lighting state
+ * (reads the g_gx_light global populated by pc_3ds_gx.c). */
+void pc_plat_apply_gx_lights(void);
+
 /* Per-draw render state (the game sets these per material via GXSetZMode /
  * GXSetCullMode / GXSetAlphaCompare). Apply before the next pc_plat_draw_verts. */
 void pc_plat_set_depth(int enable, int cmp_func, int write);
@@ -74,6 +109,11 @@ void pc_plat_set_alpha_test(int enable, int cmp_func, int ref);
 /* Blend (GXSetBlendMode). enable=0 -> opaque replace; factors use GX_BL_* order
  * (ZERO,ONE,SRCCLR,INVSRCCLR,SRCALPHA,INVSRCALPHA,DSTALPHA,INVDSTALPHA). */
 void pc_plat_set_blend(int enable, int src_factor, int dst_factor);
+
+/* Texture matrix (2x4 row-major) applied in the vertex shader before uvscale.
+ * Set per-material from GXLoadTexMtxImm (emu64 texel->normalized), or identity
+ * for J2D pre-normalized coords. */
+void pc_plat_set_texmtx(const float texmtx_2x4[8]);
 
 /* Draw captured geometry into the open frame. 'mtx16' is a row-major 4x4
  * transform applied as clip = mtx * vec4(pos, 1). 'tex' is a texture handle

@@ -7,6 +7,17 @@
 #include "pc_3ds_backend.h"
 #include "vshader_shbin.h"   /* generated: vshader_shbin[] + vshader_shbin_size */
 
+/* Profiling counters defined in pc_3ds_gx.c. */
+extern uint64_t g_perf_draw_ticks, g_perf_fb_ticks, g_perf_fe_ticks;
+extern int      g_perf_draw_calls;
+
+/* GX lighting state (populated by pc_3ds_gx.c, consumed by pc_plat_apply_gx_lights). */
+GxLightState g_gx_light = {0};
+
+/* PICA hardware lighting environment + lights. */
+static C3D_LightEnv s_lightEnv;
+static C3D_Light    s_lights[8];
+
 /* --- Timing --- */
 uint64_t pc_plat_ticks(void)     { return svcGetSystemTick(); }
 uint64_t pc_plat_tick_freq(void) { return SYSCLOCK_ARM11; }   /* ~268 MHz, fixed */
@@ -33,17 +44,89 @@ static DVLB_s*        s_vshader_dvlb = NULL;
 static shaderProgram_s s_program;
 static int            s_uLoc_projView = -1;
 static int            s_uLoc_uvscale  = -1;
+static int            s_uLoc_texmtx   = -1;
 
-/* Vertex layout the Picasso shader expects (v0=pos, v1=color, v2=texcoord). */
-typedef struct { float x, y, z; float r, g, b, a; float u, v; } PlatVtx;
+/* Vertex layout the Picasso shader expects (v0=pos, v3=normal, v1=color, v2=texcoord). */
+typedef struct { float x, y, z; float nx, ny, nz; float r, g, b, a; float u, v; } PlatVtx;
 
 /* Hardcoded test triangle (clip space, identity transform). */
 static const PlatVtx s_tri[3] = {
-    { -0.5f, -0.5f, 0.0f,  1.f, 0.f, 0.f, 1.f,  0.f, 0.f },
-    {  0.5f, -0.5f, 0.0f,  0.f, 1.f, 0.f, 1.f,  1.f, 0.f },
-    {  0.0f,  0.5f, 0.0f,  0.f, 0.f, 1.f, 1.f,  0.5f, 1.f },
+    { -0.5f, -0.5f, 0.0f,  0.f, 0.f, 1.f,  1.f, 0.f, 0.f, 1.f,  0.f, 0.f },
+    {  0.5f, -0.5f, 0.0f,  0.f, 0.f, 1.f,  0.f, 1.f, 0.f, 1.f,  1.f, 0.f },
+    {  0.0f,  0.5f, 0.0f,  0.f, 0.f, 1.f,  0.f, 0.f, 1.f, 1.f,  0.5f, 1.f },
 };
 static PlatVtx* s_vbo = NULL;
+
+/* Cached texmtx state (2x4 row-major). Reset per frame so first draw re-uploads. */
+static float s_st_texmtx[8];
+static int   s_st_texmtx_dirty = 1;
+
+/* Cached projView uniform — unchanged across all draws within a single
+ * gx_flush, so skip re-uploading until the next frame. */
+static C3D_Mtx s_st_projView_mtx;
+static int     s_st_projView_dirty = 1;
+
+void pc_plat_set_texmtx(const float m[8]) {
+    if (s_uLoc_texmtx < 0) return;
+    if (!s_st_texmtx_dirty && memcmp(m, s_st_texmtx, sizeof(s_st_texmtx)) == 0)
+        return;
+    memcpy(s_st_texmtx, m, sizeof(s_st_texmtx));
+    s_st_texmtx_dirty = 0;
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx,   m[0], m[1], m[2], m[3]);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx+1, m[4], m[5], m[6], m[7]);
+}
+
+/* Apply the GX lighting state snapshot (g_gx_light) to the PICA hardware
+ * lighting unit.  Called from gx_flush before each draw. */
+void pc_plat_apply_gx_lights(void) {
+    GxLightState* gl = &g_gx_light;
+
+    if (!gl->enabled || gl->num_chans == 0) {
+        for (int i = 0; i < 8; i++)
+            C3D_LightEnable(&s_lights[i], false);
+        return;
+    }
+
+    /* Scene ambient = GX channel ambient colour register */
+    C3D_LightEnvAmbient(&s_lightEnv, gl->amb_color[0], gl->amb_color[1], gl->amb_color[2]);
+
+    /* Material: when mat_src=REG (0), set diffuse from the register mat_color.
+     * When mat_src=VTX (1), use identity diffuse so the vertex shader's colour
+     * output (outclr = vertex attribute colour) acts as the material modulator. */
+    C3D_Material mtl;
+    memset(&mtl, 0, sizeof(mtl));
+    mtl.ambient[0] = mtl.ambient[1] = mtl.ambient[2] = 1.0f;
+    if (gl->mat_src == 0) {
+        mtl.diffuse[0] = gl->mat_color[0];
+        mtl.diffuse[1] = gl->mat_color[1];
+        mtl.diffuse[2] = gl->mat_color[2];
+    } else {
+        mtl.diffuse[0] = mtl.diffuse[1] = mtl.diffuse[2] = 1.0f;
+    }
+    C3D_LightEnvMaterial(&s_lightEnv, &mtl);
+
+    /* Configure each light.  attn_fn==2 → positional, else directional. */
+    int active = gl->light_mask;
+    for (int i = 0; i < 8; i++) {
+        if (!(active & (1 << i))) {
+            C3D_LightEnable(&s_lights[i], false);
+            continue;
+        }
+        C3D_LightEnable(&s_lights[i], true);
+        C3D_LightAmbient(&s_lights[i], 0, 0, 0);
+        C3D_LightDiffuse(&s_lights[i], gl->light_col[i][0], gl->light_col[i][1], gl->light_col[i][2]);
+        C3D_LightSpecular0(&s_lights[i], 0, 0, 0);
+        C3D_LightSpecular1(&s_lights[i], 0, 0, 0);
+
+        C3D_FVec pos;
+        if (gl->attn_fn == 2) {
+            pos = FVec4_New(gl->light_pos[i][0], gl->light_pos[i][1], gl->light_pos[i][2], 1.0f);
+        } else {
+            pos = FVec4_New(gl->light_dir[i][0], gl->light_dir[i][1], gl->light_dir[i][2], 0.0f);
+        }
+        C3D_LightPosition(&s_lights[i], &pos);
+    }
+}
 
 /* Per-frame streaming vertex ring for captured GX geometry. citro3d defers
  * all draws to C3D_FrameEnd, so each draw within a frame needs its own region;
@@ -52,7 +135,7 @@ static PlatVtx* s_vbo = NULL;
 #define VTX_RING_CAP 65536          /* verts/frame; ~2.3 MB at 36 B/vert */
 static PlatVtx* s_vring = NULL;
 static int      s_vring_used = 0;
-static int      s_vring_overflow = 0;
+int g_perf_vring_overflow = 0;
 
 /* Per-draw state cache — only re-emit GPU commands when state actually changes,
  * to keep libctru's command buffer from overflowing on draw-heavy scenes.
@@ -70,7 +153,7 @@ typedef struct { uint32_t key, hash; C3D_Tex tex; float uvs, uvt; int used; } Pc
 
 void pc_plat_gfx_init(void) {
     gfxInitDefault();
-    C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
+    C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 2);
     s_top = C3D_RenderTargetCreate(TOP_H, TOP_W, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
     C3D_RenderTargetSetOutput(s_top, GFX_TOP, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
 
@@ -81,19 +164,47 @@ void pc_plat_gfx_init(void) {
     C3D_BindProgram(&s_program);
     s_uLoc_projView = shaderInstanceGetUniformLocation(s_program.vertexShader, "projView");
     s_uLoc_uvscale  = shaderInstanceGetUniformLocation(s_program.vertexShader, "uvscale");
+    s_uLoc_texmtx   = shaderInstanceGetUniformLocation(s_program.vertexShader, "texmtx");
+    /* Initialise texmtx to identity. */
+    if (s_uLoc_texmtx >= 0) {
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx,   1.0f, 0.0f, 0.0f, 0.0f);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx+1, 0.0f, 1.0f, 0.0f, 0.0f);
+    }
 
-    /* Attribute layout: v0 pos(3f), v1 color(4f), v2 texcoord(2f) */
+    /* Attribute layout: v0 pos(3f), v3 normal(3f), v1 color(4f), v2 texcoord(2f) */
     C3D_AttrInfo* attr = C3D_GetAttrInfo();
     AttrInfo_Init(attr);
     AttrInfo_AddLoader(attr, 0, GPU_FLOAT, 3);
+    AttrInfo_AddLoader(attr, 3, GPU_FLOAT, 3);
     AttrInfo_AddLoader(attr, 1, GPU_FLOAT, 4);
     AttrInfo_AddLoader(attr, 2, GPU_FLOAT, 2);
 
-    /* TEV stage 0: output the interpolated vertex (primary) color. */
+    /* TEV stage 0: use the fragment primary color (which is the lit vertex
+     * color from the PICA hardware lighting unit when enabled, or just the
+     * shader output color when lighting is disabled). */
     C3D_TexEnv* env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
-    C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
+    C3D_TexEnvSrc(env, C3D_Both, GPU_FRAGMENT_PRIMARY_COLOR, 0, 0);
     C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+
+    /* Initialise PICA hardware lighting environment (disabled by default —
+     * lights are configured and enabled in pc_plat_apply_gx_lights).
+     * Configure the normal source permutation: vertex cache slot 1 (the second
+     * attribute loaded by AttrInfo_AddLoader, which is register v3 = normal). */
+    C3D_LightEnvInit(&s_lightEnv);
+    s_lightEnv.flags |= C3DF_LightEnv_Dirty;
+    s_lightEnv.conf.permutation = GPU_LIGHTPERM(0, 1) | GPU_LIGHTPERM(1, 2);
+    C3D_LightEnvBind(&s_lightEnv);
+    {
+        C3D_Material mtl;
+        memset(&mtl, 0, sizeof(mtl));
+        mtl.ambient[0] = mtl.ambient[1] = mtl.ambient[2] = 1.0f;
+        mtl.diffuse[0] = mtl.diffuse[1] = mtl.diffuse[2] = 1.0f;
+        C3D_LightEnvMaterial(&s_lightEnv, &mtl);
+    }
+    C3D_LightEnvAmbient(&s_lightEnv, 0.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 8; i++)
+        C3D_LightInit(&s_lights[i], &s_lightEnv);
 
     /* Bring-up: no culling, no depth test — render whatever we submit. */
     C3D_CullFace(GPU_CULL_NONE);
@@ -131,7 +242,7 @@ void pc_plat_draw_test(void) {
 
     C3D_BufInfo* buf = C3D_GetBufInfo();
     BufInfo_Init(buf);
-    BufInfo_Add(buf, s_vbo, sizeof(PlatVtx), 3, 0x210); /* attribs 0,1,2 */
+        BufInfo_Add(buf, s_vbo, sizeof(PlatVtx), 4, 0x3210); /* attribs 0,1,2,3 */
 
     C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
 }
@@ -143,7 +254,8 @@ void pc_plat_draw_test(void) {
 void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
                         const float* m, const void* tex, int combine) {
     if (count <= 0 || !s_vring) return;
-    if (s_vring_used + count > VTX_RING_CAP) { s_vring_overflow += count; return; }
+    uint64_t _t0 = pc_plat_ticks();
+    if (s_vring_used + count > VTX_RING_CAP) { g_perf_vring_overflow += count; return; }
 
     /* No texture bound -> fall back to vertex colour regardless of the combine. */
     if (!tex && combine != PC_CB_REPLACE_COLOR) combine = PC_CB_REPLACE_COLOR;
@@ -153,13 +265,19 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
     int first = s_vring_used;
     memcpy(s_vring + first, verts, (size_t)count * sizeof(PlatVtx));
 
-    /* Row-major 4x4 -> C3D_Mtx rows (shader dp4's each row against vec4(pos,1)). */
+    /* Row-major 4x4 -> C3D_Mtx rows (shader dp4's each row against vec4(pos,1)).
+     * Cache the last-uploaded matrix — it's the same across all draws in a
+     * flush, so skip the uniform upload for all but the first draw. */
     C3D_Mtx mtx;
     mtx.r[0] = FVec4_New(m[0],  m[1],  m[2],  m[3]);
     mtx.r[1] = FVec4_New(m[4],  m[5],  m[6],  m[7]);
     mtx.r[2] = FVec4_New(m[8],  m[9],  m[10], m[11]);
     mtx.r[3] = FVec4_New(m[12], m[13], m[14], m[15]);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &mtx);
+    if (s_st_projView_dirty || memcmp(&s_st_projView_mtx, &mtx, sizeof(mtx))) {
+        s_st_projView_mtx = mtx;
+        s_st_projView_dirty = 0;
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &mtx);
+    }
 
     /* TEV stage 0: reconfigure only when the combine mode changes. */
     if (combine != s_st_combine) {
@@ -169,10 +287,10 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
             C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
             C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
         } else if (combine == PC_CB_REPLACE_COLOR) {
-            C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvSrc(env, C3D_Both, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR);
             C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
         } else { /* PC_CB_MODULATE */
-            C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR);
             C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
         }
         s_st_combine = combine;
@@ -191,6 +309,8 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
     C3D_DrawArrays(gp, first, count);
 
     s_vring_used += count;
+    g_perf_draw_ticks += pc_plat_ticks() - _t0;
+    g_perf_draw_calls++;
 }
 
 /* --- Texture cache + PICA tiling --- */
@@ -208,7 +328,8 @@ void* pc_plat_tex_find(uint32_t key, uint32_t hash) {
 
 static int next_pow2(int x) { int p = 8; while (p < x) p <<= 1; return p; }
 
-/* Linear RGBA8 (top-left origin, w x h) -> PICA 8x8-tiled, ABGR byte order,
+/* Linear RGBA8 (top-left origin, w x h) -> PICA 8x8-tiled, A,B,G,R byte order
+ * (PICA stores RGBA8 as a little-endian u32, so bytes are A(LSB),B,G,R(MSB)).
  * V-flipped (PICA origin is bottom-left), placed at the bottom-left of a
  * pw x ph padded texture (padding zeroed). For pow2 source pw==w, ph==h. */
 static void tile_rgba(const u8* lin, u8* out, int w, int h, int pw, int ph) {
@@ -222,7 +343,7 @@ static void tile_rgba(const u8* lin, u8* out, int w, int h, int pw, int ph) {
                         | ((oy & 2) << 2) | ((ox & 4) << 2) | ((oy & 4) << 3);
             const u8* s = lin + (sy * w + sx) * 4;   /* s = R,G,B,A */
             u8* d = out + ((ty * tw + tx) * 64 + in_tile) * 4;
-            d[0] = s[3]; d[1] = s[0]; d[2] = s[1]; d[3] = s[2];   /* PICA order A,R,G,B */
+            d[0] = s[3]; d[1] = s[2]; d[2] = s[1]; d[3] = s[0];   /* PICA order A,B,G,R (LE u32) */
         }
     }
 }
@@ -338,17 +459,21 @@ void pc_plat_set_clear_color(uint32_t rgba) { s_clear = rgba; }
 
 void pc_plat_frame_begin(void) {
     s_vring_used = 0;
-    s_vring_overflow = 0;
+    g_perf_vring_overflow = 0;
 
     /* Invalidate the per-draw state cache: citro3d state is re-established each
      * frame, so the first draw must re-emit TEV/depth/cull/texture. */
+    s_st_texmtx_dirty = 1;
+    s_st_projView_dirty = 1;
     s_st_tex = NULL; s_st_combine = -1;
     s_st_dep_en = -1; s_st_dep_cmp = -1; s_st_dep_wr = -1;
     s_st_cull = -1;
     s_st_at_en = -1; s_st_at_cmp = -1; s_st_at_ref = -1;
     s_st_bl_en = -1; s_st_bl_src = -1; s_st_bl_dst = -1;
 
-    C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+    uint64_t _t0 = pc_plat_ticks();
+    C3D_FrameBegin(0);
+    g_perf_fb_ticks += pc_plat_ticks() - _t0;
     C3D_RenderTargetClear(s_top, C3D_CLEAR_ALL, s_clear, 0);
     C3D_FrameDrawOn(s_top);
 
@@ -356,10 +481,12 @@ void pc_plat_frame_begin(void) {
     if (s_vring) {
         C3D_BufInfo* buf = C3D_GetBufInfo();
         BufInfo_Init(buf);
-        BufInfo_Add(buf, s_vring, sizeof(PlatVtx), 3, 0x210); /* attribs 0,1,2 */
+        BufInfo_Add(buf, s_vring, sizeof(PlatVtx), 4, 0x3210); /* attribs 0,1,2,3 */
     }
 }
 
 void pc_plat_frame_end(void) {
+    uint64_t _t0 = pc_plat_ticks();
     C3D_FrameEnd(0);
+    g_perf_fe_ticks += pc_plat_ticks() - _t0;
 }

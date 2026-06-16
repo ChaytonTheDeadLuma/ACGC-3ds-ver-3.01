@@ -1,0 +1,14 @@
+{
+	"backtraceGraph" : 
+	{
+		"commands" : [],
+		"files" : [],
+		"nodes" : []
+	},
+	"installers" : [],
+	"paths" : 
+	{
+		"build" : "sdl2",
+		"source" : "/home/dia/github/ACGC-PC-Port/android/sdl2"
+	}
+}

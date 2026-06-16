@@ -1,0 +1,70 @@
+{
+  "buildFiles": [
+    "/home/dia/github/ACGC-PC-Port/android/sdl2/CMakeLists.txt",
+    "/home/dia/github/ACGC-PC-Port/pc/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/home/dia/android-sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/261d4s2f/arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/home/dia/android-sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/261d4s2f/arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "SDL2-static::@5c348aa8f160714199f9": {
+      "artifactName": "SDL2-static",
+      "abi": "arm64-v8a",
+      "output": "/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/261d4s2f/arm64-v8a/sdl2/libSDL2.a",
+      "runtimeFiles": []
+    },
+    "glad::@6890427a1f51a3e7e1df": {
+      "artifactName": "glad",
+      "abi": "arm64-v8a",
+      "output": "/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/261d4s2f/arm64-v8a/libglad.a",
+      "runtimeFiles": []
+    },
+    "ac_pc::@6890427a1f51a3e7e1df": {
+      "artifactName": "ac_pc",
+      "abi": "arm64-v8a",
+      "output": "/home/dia/github/ACGC-PC-Port/android/app/build/intermediates/cxx/Debug/261d4s2f/obj/arm64-v8a/libac_pc.so",
+      "runtimeFiles": [
+        "/home/dia/github/ACGC-PC-Port/android/app/build/intermediates/cxx/Debug/261d4s2f/obj/arm64-v8a/libSDL2.so"
+      ]
+    },
+    "sdl_headers_copy::@5c348aa8f160714199f9": {
+      "artifactName": "sdl_headers_copy",
+      "abi": "arm64-v8a",
+      "runtimeFiles": []
+    },
+    "SDL2_test::@5c348aa8f160714199f9": {
+      "artifactName": "SDL2_test",
+      "abi": "arm64-v8a",
+      "output": "/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/261d4s2f/arm64-v8a/sdl2/libSDL2_test.a",
+      "runtimeFiles": []
+    },
+    "uninstall::@5c348aa8f160714199f9": {
+      "artifactName": "uninstall",
+      "abi": "arm64-v8a",
+      "runtimeFiles": []
+    },
+    "SDL2::@5c348aa8f160714199f9": {
+      "artifactName": "SDL2",
+      "abi": "arm64-v8a",
+      "output": "/home/dia/github/ACGC-PC-Port/android/app/build/intermediates/cxx/Debug/261d4s2f/obj/arm64-v8a/libSDL2.so",
+      "runtimeFiles": []
+    },
+    "SDL2main::@5c348aa8f160714199f9": {
+      "artifactName": "SDL2main",
+      "abi": "arm64-v8a",
+      "output": "/home/dia/github/ACGC-PC-Port/android/app/.cxx/Debug/261d4s2f/arm64-v8a/sdl2/libSDL2main.a",
+      "runtimeFiles": []
+    }
+  }
+}
