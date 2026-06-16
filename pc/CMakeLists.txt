@@ -356,6 +356,7 @@ set(PC_SOURCES
     # game links and boots with rendering/audio/input inert (replaced incrementally).
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_glue.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_glue_cpp.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_gx.c        # GX->citro3d (present + clear color)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_gx_stubs.c
 )
 else()
@@ -484,6 +485,13 @@ add_executable(ac_pc
 if(PC_PLATFORM_3DS)
     # libctru/citro3d stack (citro2d → citro3d → ctru ordering matters)
     target_link_libraries(ac_pc citro2d citro3d ctru m)
+
+    # Compile the Picasso vertex shader and embed it (exposes vshader_shbin[] +
+    # vshader_shbin_size via a generated vshader_shbin.h).
+    enable_language(ASM)
+    ctr_add_shader_library(vshader ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/vshader.v.pica)
+    dkp_add_embedded_binary_library(vshader_shbin vshader)
+    target_link_libraries(ac_pc vshader_shbin)
 else()
 # Link SDL2 without SDL2main (we define SDL_MAIN_HANDLED)
 if(TARGET SDL2::SDL2)

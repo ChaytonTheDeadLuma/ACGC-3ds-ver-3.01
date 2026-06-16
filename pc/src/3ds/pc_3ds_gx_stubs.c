@@ -58,7 +58,6 @@ int GXSetClipMode(void) { return 0; }
 int GXSetColorUpdate(void) { return 0; }
 int GXSetCoPlanar(void) { return 0; }
 int GXSetCopyClamp(void) { return 0; }
-int GXSetCopyClear(void) { return 0; }
 int GXSetCopyFilter(void) { return 0; }
 int GXSetCullMode(void) { return 0; }
 int GXSetCurrentGXThread(void) { return 0; }
@@ -133,10 +132,8 @@ int pc_typing_queue_pop(void) { return 0; }
 int VIConfigure(void) { return 0; }
 int VIFlush(void) { return 0; }
 int VIGetDTVStatus(void) { return 0; }
-int VIGetRetraceCount(void) { return 0; }
 int VIInit(void) { return 0; }
 int VISetBlack(void) { return 0; }
 int VISetNextFrameBuffer(void) { return 0; }
 int VISetPostRetraceCallback(void) { return 0; }
 int VISetPreRetraceCallback(void) { return 0; }
-int VIWaitForRetrace(void) { return 0; }

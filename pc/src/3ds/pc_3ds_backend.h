@@ -30,6 +30,7 @@ void pc_plat_gfx_shutdown(void);
 void pc_plat_frame_begin(void);    /* begin frame, bind+clear top target */
 void pc_plat_frame_end(void);      /* present */
 void pc_plat_set_clear_color(uint32_t rgba);
+void pc_plat_draw_test(void);      /* hardcoded test triangle (bring-up) */
 
 #ifdef __cplusplus
 }

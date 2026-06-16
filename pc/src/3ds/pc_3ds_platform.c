@@ -3,7 +3,9 @@
  * never pulls libctru symbols into translation units that also see the decomp. */
 #include <3ds.h>
 #include <citro3d.h>
+#include <string.h>
 #include "pc_3ds_backend.h"
+#include "vshader_shbin.h"   /* generated: vshader_shbin[] + vshader_shbin_size */
 
 /* --- Timing --- */
 uint64_t pc_plat_ticks(void)     { return svcGetSystemTick(); }
@@ -26,17 +28,78 @@ unsigned pc_plat_linear_free_bytes(void)     { return (unsigned)linearSpaceFree(
 static C3D_RenderTarget* s_top = NULL;
 static uint32_t          s_clear = 0x5BA33CFF;  /* AC grass green */
 
+/* --- Shader / vertex pipeline --- */
+static DVLB_s*        s_vshader_dvlb = NULL;
+static shaderProgram_s s_program;
+static int            s_uLoc_projView = -1;
+
+/* Vertex layout the Picasso shader expects (v0=pos, v1=color, v2=texcoord). */
+typedef struct { float x, y, z; float r, g, b, a; float u, v; } PlatVtx;
+
+/* Hardcoded test triangle (clip space, identity transform). */
+static const PlatVtx s_tri[3] = {
+    { -0.5f, -0.5f, 0.0f,  1.f, 0.f, 0.f, 1.f,  0.f, 0.f },
+    {  0.5f, -0.5f, 0.0f,  0.f, 1.f, 0.f, 1.f,  1.f, 0.f },
+    {  0.0f,  0.5f, 0.0f,  0.f, 0.f, 1.f, 1.f,  0.5f, 1.f },
+};
+static PlatVtx* s_vbo = NULL;
+
 void pc_plat_gfx_init(void) {
     gfxInitDefault();
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
     s_top = C3D_RenderTargetCreate(TOP_H, TOP_W, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
     C3D_RenderTargetSetOutput(s_top, GFX_TOP, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
+
+    /* Shader program */
+    s_vshader_dvlb = DVLB_ParseFile((u32*)vshader_shbin, vshader_shbin_size);
+    shaderProgramInit(&s_program);
+    shaderProgramSetVsh(&s_program, &s_vshader_dvlb->DVLE[0]);
+    C3D_BindProgram(&s_program);
+    s_uLoc_projView = shaderInstanceGetUniformLocation(s_program.vertexShader, "projView");
+
+    /* Attribute layout: v0 pos(3f), v1 color(4f), v2 texcoord(2f) */
+    C3D_AttrInfo* attr = C3D_GetAttrInfo();
+    AttrInfo_Init(attr);
+    AttrInfo_AddLoader(attr, 0, GPU_FLOAT, 3);
+    AttrInfo_AddLoader(attr, 1, GPU_FLOAT, 4);
+    AttrInfo_AddLoader(attr, 2, GPU_FLOAT, 2);
+
+    /* TEV stage 0: output the interpolated vertex (primary) color. */
+    C3D_TexEnv* env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
+    C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+
+    /* Bring-up: no culling, no depth test — render whatever we submit. */
+    C3D_CullFace(GPU_CULL_NONE);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_ALL);
+
+    /* Upload the test triangle into a linear VBO once. */
+    s_vbo = (PlatVtx*)linearAlloc(sizeof(s_tri));
+    memcpy(s_vbo, s_tri, sizeof(s_tri));
 }
 
 void pc_plat_gfx_shutdown(void) {
+    if (s_vbo) { linearFree(s_vbo); s_vbo = NULL; }
+    shaderProgramFree(&s_program);
+    if (s_vshader_dvlb) { DVLB_Free(s_vshader_dvlb); s_vshader_dvlb = NULL; }
     if (s_top) { C3D_RenderTargetDelete(s_top); s_top = NULL; }
     C3D_Fini();
     gfxExit();
+}
+
+/* Draw the hardcoded test triangle (identity transform) — proves the vertex
+ * pipeline (shader + attributes + TEV) before real GX geometry is wired in. */
+void pc_plat_draw_test(void) {
+    C3D_Mtx projView;
+    Mtx_Identity(&projView);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &projView);
+
+    C3D_BufInfo* buf = C3D_GetBufInfo();
+    BufInfo_Init(buf);
+    BufInfo_Add(buf, s_vbo, sizeof(PlatVtx), 3, 0x210); /* attribs 0,1,2 */
+
+    C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
 }
 
 void pc_plat_set_clear_color(uint32_t rgba) { s_clear = rgba; }

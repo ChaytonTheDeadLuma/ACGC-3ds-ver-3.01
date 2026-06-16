@@ -1,0 +1,36 @@
+; vshader.v.pica - minimal vertex shader for the GX->citro3d backend.
+; out position = projView * in.position ; passthrough color + texcoord0.
+; projView is the combined projection*modelview matrix (set per draw).
+
+.constf myconst(0.0, 1.0, -1.0, 0.1)
+.alias  ones  myconst.yyyy
+
+; uniform: 4x4 combined matrix, rows in projView[0..3]
+.fvec projView[4]
+
+; inputs (attribute order must match the C3D_AttrInfo setup in pc_3ds_platform.c)
+.alias inpos   v0   ; vec3 position (w supplied as 1.0)
+.alias inclr   v1   ; vec4 color
+.alias intex   v2   ; vec2 texcoord
+
+; outputs
+.out outpos position
+.out outclr color
+.out outtex texcoord0
+
+.proc main
+    ; build a vec4 position with w = 1.0
+    mov r0.xyz, inpos
+    mov r0.w,   ones
+
+    ; outpos = projView * r0
+    dp4 outpos.x, projView[0], r0
+    dp4 outpos.y, projView[1], r0
+    dp4 outpos.z, projView[2], r0
+    dp4 outpos.w, projView[3], r0
+
+    mov outclr, inclr
+    mov outtex, intex
+
+    end
+.end
