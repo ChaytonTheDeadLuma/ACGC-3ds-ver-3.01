@@ -49,6 +49,19 @@ enum {
     PC_PRIM_TRIFAN    = 2,
 };
 
+/* Depth compare funcs — same order/values as GX_NEVER..GX_ALWAYS. */
+enum {
+    PC_CMP_NEVER = 0, PC_CMP_LESS, PC_CMP_EQUAL, PC_CMP_LEQUAL,
+    PC_CMP_GREATER, PC_CMP_NEQUAL, PC_CMP_GEQUAL, PC_CMP_ALWAYS,
+};
+/* Cull modes — same order/values as GX_CULL_NONE..GX_CULL_ALL. */
+enum { PC_CULL_NONE = 0, PC_CULL_FRONT, PC_CULL_BACK, PC_CULL_ALL };
+
+/* Per-draw render state (the game sets these per material via GXSetZMode /
+ * GXSetCullMode). Apply before the next pc_plat_draw_verts. */
+void pc_plat_set_depth(int enable, int cmp_func, int write);
+void pc_plat_set_cull(int cull_mode);
+
 /* Draw captured geometry into the open frame. 'mtx16' is a row-major 4x4
  * transform applied as clip = mtx * vec4(pos, 1). 'tex' is a texture handle
  * from pc_plat_tex_* (NULL = untextured, vertex colour only). Must be called

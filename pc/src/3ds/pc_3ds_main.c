@@ -9,11 +9,46 @@
 #include <3ds.h>
 #include "pc_3ds_backend.h"
 #include <stdio.h>
+#include <string.h>
 
 /* libctru's default main-thread stack is ~32 KB — far too small for AC's boot
  * (JSystem + emu64 + deep init chains overflow it, faulting in fopen's prologue
  * on an unmapped stack). Give it a generous 1 MB. */
 unsigned int __stacksize__ = 1 * 1024 * 1024;
+
+/* --- Panic visibility -----------------------------------------------------
+ * The game's svcBreak(PANIC) comes from abort()/assert(), whose messages
+ * normally vanish (stderr is unconnected on 3DS). Route them through
+ * svcOutputDebugString so they land in Azahar's log (azahar_log.txt), then
+ * still break so behaviour is unchanged. addr2line the [abort] address against
+ * the ELF to find a raw abort()'s caller. */
+static void dbg_emit(const char* s) {
+    /* Capture three ways: console (visible/frozen on break), Azahar debug log,
+     * and a file on the virtual SD card (deterministic, host-readable at
+     * ~/.local/share/azahar-emu/sdmc/ac_panic.txt). */
+    fputs(s, stdout);
+    fflush(stdout);
+    svcOutputDebugString(s, strlen(s));
+    FILE* f = fopen("sdmc:/ac_panic.txt", "a");
+    if (f) { fputs(s, f); fflush(f); fclose(f); }
+}
+
+void __assert_func(const char* file, int line, const char* func, const char* expr) {
+    char b[256];
+    snprintf(b, sizeof(b), "\n*** [ASSERT] %s:%d %s: (%s) ***\n",
+             file ? file : "?", line, func ? func : "?", expr ? expr : "?");
+    dbg_emit(b);
+    svcBreak(USERBREAK_PANIC);
+    for (;;) {}
+}
+
+void abort(void) {
+    char b[80];
+    snprintf(b, sizeof(b), "\n*** [abort] caller=%p ***\n", __builtin_return_address(0));
+    dbg_emit(b);
+    svcBreak(USERBREAK_PANIC);
+    for (;;) {}
+}
 
 /* --- Game entry points (renamed via -Dmain=ac_entry / -Dmain=boot_main) --- */
 extern void ac_entry(void);

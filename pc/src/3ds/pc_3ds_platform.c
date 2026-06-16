@@ -53,6 +53,14 @@ static PlatVtx* s_vring = NULL;
 static int      s_vring_used = 0;
 static int      s_vring_overflow = 0;
 
+/* Per-draw state cache — only re-emit GPU commands when state actually changes,
+ * to keep libctru's command buffer from overflowing on draw-heavy scenes.
+ * Reset each frame_begin since citro3d state is re-established per frame. */
+static const void* s_st_tex      = NULL;
+static int         s_st_textured = -1;
+static int         s_st_dep_en = -1, s_st_dep_cmp = -1, s_st_dep_wr = -1;
+static int         s_st_cull   = -1;
+
 void pc_plat_gfx_init(void) {
     gfxInitDefault();
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
@@ -129,8 +137,10 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
     if (count <= 0 || !s_vring) return;
     if (s_vring_used + count > VTX_RING_CAP) { s_vring_overflow += count; return; }
 
-    PlatVtx* dst = s_vring + s_vring_used;
-    memcpy(dst, verts, (size_t)count * sizeof(PlatVtx));
+    /* Append into the single per-frame buffer; draw via 'first' offset so the
+     * BufInfo never has to be re-bound per draw (it's set once in frame_begin). */
+    int first = s_vring_used;
+    memcpy(s_vring + first, verts, (size_t)count * sizeof(PlatVtx));
 
     /* Row-major 4x4 -> C3D_Mtx rows (shader dp4's each row against vec4(pos,1)). */
     C3D_Mtx mtx;
@@ -140,26 +150,29 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
     mtx.r[3] = FVec4_New(m[12], m[13], m[14], m[15]);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &mtx);
 
-    /* TEV stage 0: texture * vertex colour, or vertex colour only. */
-    C3D_TexEnv* env = C3D_GetTexEnv(0);
-    C3D_TexEnvInit(env);
-    if (tex) {
-        C3D_TexBind(0, (C3D_Tex*)tex);
-        C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-        C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-    } else {
-        C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-        C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+    /* TEV stage 0: reconfigure only when textured<->untextured flips. */
+    int textured = (tex != NULL);
+    if (textured != s_st_textured) {
+        C3D_TexEnv* env = C3D_GetTexEnv(0);
+        C3D_TexEnvInit(env);
+        if (textured) {
+            C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+        } else {
+            C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+        }
+        s_st_textured = textured;
     }
-
-    C3D_BufInfo* buf = C3D_GetBufInfo();
-    BufInfo_Init(buf);
-    BufInfo_Add(buf, dst, sizeof(PlatVtx), 3, 0x210); /* attribs 0,1,2 */
+    if (textured && tex != s_st_tex) {
+        C3D_TexBind(0, (C3D_Tex*)tex);
+        s_st_tex = tex;
+    }
 
     GPU_Primitive_t gp = GPU_TRIANGLES;
     if (prim == PC_PRIM_TRISTRIP)     gp = GPU_TRIANGLE_STRIP;
     else if (prim == PC_PRIM_TRIFAN)  gp = GPU_TRIANGLE_FAN;
-    C3D_DrawArrays(gp, 0, count);
+    C3D_DrawArrays(gp, first, count);
 
     s_vring_used += count;
 }
@@ -230,14 +243,52 @@ void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
     return &e->tex;
 }
 
+/* Per-draw depth + cull state (set from the GX backend before each draw). */
+void pc_plat_set_depth(int enable, int cmp, int write) {
+    if (enable == s_st_dep_en && cmp == s_st_dep_cmp && write == s_st_dep_wr) return;
+    s_st_dep_en = enable; s_st_dep_cmp = cmp; s_st_dep_wr = write;
+    static const GPU_TESTFUNC f[8] = {
+        GPU_NEVER, GPU_LESS, GPU_EQUAL, GPU_LEQUAL,
+        GPU_GREATER, GPU_NOTEQUAL, GPU_GEQUAL, GPU_ALWAYS,
+    };
+    GPU_TESTFUNC fn = f[cmp & 7];
+    C3D_DepthTest(enable ? true : false, fn, write ? GPU_WRITE_ALL : GPU_WRITE_COLOR);
+}
+
+void pc_plat_set_cull(int mode) {
+    if (mode == s_st_cull) return;
+    s_st_cull = mode;
+    /* GC front-face winding maps to PICA CCW-front here; if the world renders
+     * inside-out, swap FRONT<->BACK below. */
+    GPU_CULLMODE c = GPU_CULL_NONE;
+    if (mode == PC_CULL_FRONT)     c = GPU_CULL_FRONT_CCW;
+    else if (mode == PC_CULL_BACK) c = GPU_CULL_BACK_CCW;
+    /* PC_CULL_ALL has no PICA equivalent -> leave as NONE. */
+    C3D_CullFace(c);
+}
+
 void pc_plat_set_clear_color(uint32_t rgba) { s_clear = rgba; }
 
 void pc_plat_frame_begin(void) {
     s_vring_used = 0;
     s_vring_overflow = 0;
+
+    /* Invalidate the per-draw state cache: citro3d state is re-established each
+     * frame, so the first draw must re-emit TEV/depth/cull/texture. */
+    s_st_tex = NULL; s_st_textured = -1;
+    s_st_dep_en = -1; s_st_dep_cmp = -1; s_st_dep_wr = -1;
+    s_st_cull = -1;
+
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
     C3D_RenderTargetClear(s_top, C3D_CLEAR_ALL, s_clear, 0);
     C3D_FrameDrawOn(s_top);
+
+    /* Bind the single per-frame vertex buffer once; draws index it via 'first'. */
+    if (s_vring) {
+        C3D_BufInfo* buf = C3D_GetBufInfo();
+        BufInfo_Init(buf);
+        BufInfo_Add(buf, s_vring, sizeof(PlatVtx), 3, 0x210); /* attribs 0,1,2 */
+    }
 }
 
 void pc_plat_frame_end(void) {

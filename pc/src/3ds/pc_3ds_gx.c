@@ -42,13 +42,19 @@ static u32   s_proj_type       = GX_PERSPECTIVE;
 static float s_posmtx[10][16];          /* modelview slots (3x4 GC -> 4x4)   */
 static int   s_cur_mtx         = 0;
 
+/* Per-material render state (GXSetZMode / GXSetCullMode). */
+static int s_z_enable = 0;
+static int s_z_func   = PC_CMP_LEQUAL;  /* GX_LEQUAL */
+static int s_z_write  = 0;
+static int s_cull     = PC_CULL_NONE;
+
 /* Post-projection fixup applied in clip space:
- *  - rotate +90deg about Z for the 3DS top-screen framebuffer orientation
+ *  - rotate -90deg about Z for the 3DS top-screen framebuffer orientation
  *  - remap GC/GL NDC z [-1,1] to PICA z [-1,0]  (z' = (z - w) / 2)
  * Row-major. Flip rows 0/1 signs if the image comes out mirrored/rotated. */
 static const float POST[16] = {
-    0.0f, -1.0f, 0.0f,  0.0f,   /* x' = -y           */
-    1.0f,  0.0f, 0.0f,  0.0f,   /* y' =  x           */
+    0.0f,  1.0f, 0.0f,  0.0f,   /* x' =  y           */
+   -1.0f,  0.0f, 0.0f,  0.0f,   /* y' = -x           */
     0.0f,  0.0f, 0.5f, -0.5f,   /* z' = (z - w) / 2  */
     0.0f,  0.0f, 0.0f,  1.0f,
 };
@@ -106,6 +112,10 @@ static void gx_flush(void) {
     mtx_init_identity();
     mat4_mul(pm, s_proj, s_posmtx[s_cur_mtx]);
     mat4_mul(pv, POST, pm);
+
+    /* Apply this material's depth + cull state to the upcoming draw. */
+    pc_plat_set_depth(s_z_enable, s_z_func, s_z_write);
+    pc_plat_set_cull(s_cull);
 
     /* Texture only if the current material's TEV stage 0 samples a texmap. */
     const void* tex = g_pc_3ds_tex_active ? g_pc_3ds_cur_tex : NULL;
@@ -222,6 +232,19 @@ void GXSetCurrentMtx(u32 id) {
 /* Public wrapper so pc_3ds_tex.c can flush an in-progress batch before changing
  * texture/TLUT state (mirrors pc_gx_flush_if_begin_complete on desktop). */
 void pc_3ds_gx_flush_if_complete(void) { flush_if_complete(); }
+
+/* --- Depth + culling (GX compare/cull enum values match the PC_ orderings). --- */
+void GXSetZMode(u8 compare_enable, u32 func, u8 update_enable) {
+    flush_if_complete();
+    s_z_enable = compare_enable ? 1 : 0;
+    s_z_func   = (int)func;
+    s_z_write  = update_enable ? 1 : 0;
+}
+
+void GXSetCullMode(u32 mode) {
+    flush_if_complete();
+    s_cull = (int)mode;
+}
 
 /* ------------------------------------------------------------------ */
 /* Frame present                                                       */

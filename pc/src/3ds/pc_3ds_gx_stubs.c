@@ -44,7 +44,6 @@ int GXSetColorUpdate(void) { return 0; }
 int GXSetCoPlanar(void) { return 0; }
 int GXSetCopyClamp(void) { return 0; }
 int GXSetCopyFilter(void) { return 0; }
-int GXSetCullMode(void) { return 0; }
 int GXSetCurrentGXThread(void) { return 0; }
 int GXSetDispCopyDst(void) { return 0; }
 int GXSetDispCopyGamma(void) { return 0; }
@@ -86,7 +85,6 @@ int GXSetViewport(void) { return 0; }
 int GXSetVtxAttrFmt(void) { return 0; }
 int GXSetVtxDesc(void) { return 0; }
 int GXSetZCompLoc(void) { return 0; }
-int GXSetZMode(void) { return 0; }
 int GXSetZTexture(void) { return 0; }
 int PADClamp(void) { return 0; }
 int PADControlAllMotors(void) { return 0; }
