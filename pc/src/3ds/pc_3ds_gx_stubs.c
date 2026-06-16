@@ -28,7 +28,6 @@ int GXInitLightPos(void) { return 0; }
 int GXInvalidateVtxCache(void) { return 0; }
 int GXLoadLightObjImm(void) { return 0; }
 int GXLoadNrmMtxImm(void) { return 0; }
-int GXLoadTexMtxImm(void) { return 0; }
 int GXNormal3f32(void) { return 0; }
 int GXPixModeSync(void) { return 0; }
 int GXReadXfRasMetric(void) { return 0; }
@@ -78,7 +77,6 @@ int GXSetTevKColorSel(void) { return 0; }
 int GXSetTevOp(void) { return 0; }
 int GXSetTevSwapMode(void) { return 0; }
 int GXSetTevSwapModeTable(void) { return 0; }
-int GXSetTexCoordGen2(void) { return 0; }
 int GXSetTexCopyDst(void) { return 0; }
 int GXSetTexCopySrc(void) { return 0; }
 int GXSetViewport(void) { return 0; }

@@ -15,6 +15,15 @@
 #include "pc_platform.h"
 #include "pc_3ds_backend.h"
 #include <string.h>
+#include <stdio.h>
+
+/* temporary texture diagnostics */
+int g_dbg_draw_tex = 0, g_dbg_draw_notex = 0;
+
+/* GX texcoord-gen constants. */
+#define GX_TEXCOORD0     0
+#define GX_TEXMTX0       30
+#define GX_IDENTITY_MTX  60
 
 /* GX primitive / projection constants (avoid pulling GXEnum.h into this TU). */
 #define GX_QUADS         0x80
@@ -29,9 +38,9 @@ typedef struct { u8 r, g, b, a; } GXColor;
 
 extern u32 pc_frame_counter;  /* defined in pc_3ds_glue.c */
 
-/* Current texture state — set by pc_3ds_tex.c (GXLoadTexObj/GXSetTevOrder). */
-extern void* g_pc_3ds_cur_tex;
-extern int   g_pc_3ds_tex_active;
+/* Active texture for the current material (texmap referenced by TEV stage 0),
+ * resolved in pc_3ds_tex.c; NULL when the material is untextured. */
+extern void* pc_3ds_active_texture(void);
 
 /* ------------------------------------------------------------------ */
 /* Matrix state                                                        */
@@ -41,6 +50,12 @@ static float s_proj[16]        = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
 static u32   s_proj_type       = GX_PERSPECTIVE;
 static float s_posmtx[10][16];          /* modelview slots (3x4 GC -> 4x4)   */
 static int   s_cur_mtx         = 0;
+
+/* Texcoord generation: emu64 emits texel-space texcoords normalized by a 2x4
+ * texture matrix (GX_TEXMTX0); J2D uses GX_IDENTITY (already-normalized coords).
+ * Apply s_texmtx in the flush only when texcoord0 uses GX_TEXMTX0. */
+static float s_texmtx[8]   = { 1,0,0,0,  0,1,0,0 };  /* 2x4 row-major */
+static int   s_texgen0_mtx = GX_IDENTITY_MTX;
 
 /* Per-material render state (GXSetZMode / GXSetCullMode). */
 static int s_z_enable = 0;
@@ -117,8 +132,20 @@ static void gx_flush(void) {
     pc_plat_set_depth(s_z_enable, s_z_func, s_z_write);
     pc_plat_set_cull(s_cull);
 
-    /* Texture only if the current material's TEV stage 0 samples a texmap. */
-    const void* tex = g_pc_3ds_tex_active ? g_pc_3ds_cur_tex : NULL;
+    /* Bind the texture for the texmap that TEV stage 0 samples (NULL = none). */
+    const void* tex = pc_3ds_active_texture();
+    extern int g_dbg_draw_tex, g_dbg_draw_notex;
+    if (tex) g_dbg_draw_tex++; else g_dbg_draw_notex++;
+
+    /* Normalize emu64's texel-space texcoords via the 2x4 texture matrix.
+     * (J2D uses GX_IDENTITY -> coords already normalized, leave them alone.) */
+    if (tex && s_texgen0_mtx == GX_TEXMTX0) {
+        for (int i = 0; i < n; i++) {
+            float s = s_cap[i].uv[0], t = s_cap[i].uv[1];
+            s_cap[i].uv[0] = s_texmtx[0]*s + s_texmtx[1]*t + s_texmtx[3];
+            s_cap[i].uv[1] = s_texmtx[4]*s + s_texmtx[5]*t + s_texmtx[7];
+        }
+    }
 
     if (s_prim == GX_QUADS) {
         int tn = 0;
@@ -233,6 +260,20 @@ void GXSetCurrentMtx(u32 id) {
  * texture/TLUT state (mirrors pc_gx_flush_if_begin_complete on desktop). */
 void pc_3ds_gx_flush_if_complete(void) { flush_if_complete(); }
 
+/* --- Texcoord generation (emu64 texel->normalized texture matrix) --- */
+void GXLoadTexMtxImm(const void* mtx, u32 id, u32 type) {
+    (void)type;
+    if (id == GX_TEXMTX0) {
+        const float* m = (const float*)mtx;   /* 2x4 row-major */
+        for (int i = 0; i < 8; i++) s_texmtx[i] = m[i];
+    }
+}
+
+void GXSetTexCoordGen2(u32 dst, u32 func, u32 src, u32 mtx, u32 normalize, u32 postmtx) {
+    (void)func; (void)src; (void)normalize; (void)postmtx;
+    if (dst == GX_TEXCOORD0) s_texgen0_mtx = (int)mtx;
+}
+
 /* --- Depth + culling (GX compare/cull enum values match the PC_ orderings). --- */
 void GXSetZMode(u8 compare_enable, u32 func, u8 update_enable) {
     flush_if_complete();
@@ -278,6 +319,18 @@ void VIWaitForRetrace(void) {
     /* Vsync tick advances every call — the game's frame pacing waits on it. */
     s_retrace_count++;
     pc_frame_counter++;
+
+    /* temporary: dump texture diagnostics once a second */
+    if ((s_retrace_count % 30) == 0) {
+        extern int g_dbg_load_ok, g_dbg_load_fail, g_dbg_load_skip,
+                   g_dbg_load_cached, g_dbg_load_unkfmt;
+        printf("[GFX] draw tex=%d notex=%d | load ok=%d cache=%d fail=%d skip=%d unkfmt=%d\n",
+               g_dbg_draw_tex, g_dbg_draw_notex, g_dbg_load_ok, g_dbg_load_cached,
+               g_dbg_load_fail, g_dbg_load_skip, g_dbg_load_unkfmt);
+        g_dbg_draw_tex = g_dbg_draw_notex = 0;
+        g_dbg_load_ok = g_dbg_load_fail = g_dbg_load_skip = 0;
+        g_dbg_load_cached = g_dbg_load_unkfmt = 0;
+    }
 }
 
 u32 VIGetRetraceCount(void) { return s_retrace_count; }

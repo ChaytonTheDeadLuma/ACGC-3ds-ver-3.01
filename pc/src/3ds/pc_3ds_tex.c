@@ -48,11 +48,24 @@
 #define TLUTOBJ_FORMAT     1
 #define TLUTOBJ_N_ENTRIES  2
 
-/* current texture state shared with pc_3ds_gx.c's flush */
-void* g_pc_3ds_cur_tex   = NULL;   /* handle of most-recently-loaded texture */
-int   g_pc_3ds_tex_active = 0;     /* does the current material sample a texmap? */
+/* Texture binding state, queried by pc_3ds_gx.c's flush via pc_3ds_active_texture().
+ * Tracked PER texmap id: emu64 loads all 8 texmap slots per material (most empty),
+ * so a single "current texture" would be clobbered by the empty slots. The draw
+ * uses whichever texmap TEV stage 0 references. */
+static void* s_tex_for_map[8] = { 0 };
+static int   s_stage0_map      = GX_TEXMAP_NULL;
+static int   s_stage0_textured = 0;
+
+void* pc_3ds_active_texture(void) {
+    if (!s_stage0_textured || s_stage0_map < 0 || s_stage0_map >= 8) return NULL;
+    return s_tex_for_map[s_stage0_map];
+}
 
 extern void pc_3ds_gx_flush_if_complete(void);  /* in pc_3ds_gx.c */
+
+/* --- temporary texture diagnostics (printed from VIWaitForRetrace) --- */
+int g_dbg_load_ok = 0, g_dbg_load_fail = 0, g_dbg_load_skip = 0,
+    g_dbg_load_cached = 0, g_dbg_load_unkfmt = 0;
 
 /* --- TLUT slots --- */
 static struct { const void* data; int format; int n_entries; } s_tlut[16];
@@ -271,14 +284,14 @@ void GXLoadTlut(void* obj, u32 idx) {
 
 void GXLoadTexObj(void* obj, u32 id) {
     pc_3ds_gx_flush_if_complete();
-    (void)id;
+    if (id >= 8) return;            /* only texmap 0..7 */
     u32* o = (u32*)obj;
     void* img = (void*)(uintptr_t)o[TEXOBJ_IMAGE_PTR];
     int w = (int)o[TEXOBJ_WIDTH], h = (int)o[TEXOBJ_HEIGHT];
     u32 fmt = o[TEXOBJ_FORMAT];
     u32 ws = o[TEXOBJ_WRAP_S], wt = o[TEXOBJ_WRAP_T], filt = o[TEXOBJ_MIN_FILTER];
 
-    if (!img || w <= 0 || h <= 0 || w > 1024 || h > 1024) { g_pc_3ds_cur_tex = NULL; return; }
+    if (!img || w <= 0 || h <= 0 || w > 1024 || h > 1024) { s_tex_for_map[id] = NULL; g_dbg_load_skip++; return; }
 
     /* CI formats need their TLUT folded into the content key. */
     u32 tlut_hash = 0;
@@ -291,11 +304,11 @@ void GXLoadTexObj(void* obj, u32 id) {
 
     /* Cache hit: bind existing C3D_Tex. */
     void* cached = pc_plat_tex_find(key, hash);
-    if (cached) { g_pc_3ds_cur_tex = cached; return; }
+    if (cached) { s_tex_for_map[id] = cached; g_dbg_load_cached++; return; }
 
     /* Decode GC -> linear RGBA8, then hand to the platform tiler/uploader. */
     u8* rgba = (u8*)malloc((size_t)w * h * 4);
-    if (!rgba) { g_pc_3ds_cur_tex = NULL; return; }
+    if (!rgba) { s_tex_for_map[id] = NULL; return; }
     memset(rgba, 0, (size_t)w * h * 4);
 
     u8 pal[256][4];
@@ -315,19 +328,22 @@ void GXLoadTexObj(void* obj, u32 id) {
         case GX_TF_C4:     decode_CI4(img, rgba, w, h, pal); break;
         case GX_TF_C8:     decode_CI8(img, rgba, w, h, pal); break;
         case GX_TF_CMPR:   decode_CMPR(img, rgba, w, h); break;
-        default: free(rgba); g_pc_3ds_cur_tex = NULL; return;
+        default: free(rgba); s_tex_for_map[id] = NULL; g_dbg_load_unkfmt++; return;
     }
 
-    g_pc_3ds_cur_tex = pc_plat_tex_upload(key, hash, rgba, w, h, (int)ws, (int)wt, (int)filt);
+    s_tex_for_map[id] = pc_plat_tex_upload(key, hash, rgba, w, h, (int)ws, (int)wt, (int)filt);
+    if (s_tex_for_map[id]) g_dbg_load_ok++; else g_dbg_load_fail++;
     free(rgba);
 }
 
 void GXInvalidateTexAll(void) { /* no TMEM to flush; cache keys on ptr+hash */ }
 
-/* Minimal TEV order: we only need to know whether stage 0 samples a texture, so
- * untextured materials stay vertex-coloured instead of reusing the last texture.
- * Full TEV mapping comes later. */
+/* Minimal TEV order: record which texmap stage 0 samples (or none), so the draw
+ * binds the right per-texmap texture. Full multi-stage TEV mapping comes later. */
 void GXSetTevOrder(u32 stage, u32 coord, u32 map, u32 color) {
     (void)coord; (void)color;
-    if (stage == 0) g_pc_3ds_tex_active = (map != GX_TEXMAP_NULL && map < 8);
+    if (stage == 0) {
+        s_stage0_map      = (int)map;
+        s_stage0_textured = (map != GX_TEXMAP_NULL && map < 8);
+    }
 }

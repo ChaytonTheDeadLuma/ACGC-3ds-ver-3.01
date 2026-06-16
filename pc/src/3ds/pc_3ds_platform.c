@@ -32,6 +32,7 @@ static uint32_t          s_clear = 0x5BA33CFF;  /* AC grass green */
 static DVLB_s*        s_vshader_dvlb = NULL;
 static shaderProgram_s s_program;
 static int            s_uLoc_projView = -1;
+static int            s_uLoc_uvscale  = -1;
 
 /* Vertex layout the Picasso shader expects (v0=pos, v1=color, v2=texcoord). */
 typedef struct { float x, y, z; float r, g, b, a; float u, v; } PlatVtx;
@@ -48,7 +49,7 @@ static PlatVtx* s_vbo = NULL;
  * all draws to C3D_FrameEnd, so each draw within a frame needs its own region;
  * the ring bump-allocates per draw and resets at frame_begin. Lives in linear
  * (GPU-visible) memory. Layout matches PcPlatVtx == PlatVtx (9 floats). */
-#define VTX_RING_CAP 98304          /* verts/frame; ~3.5 MB at 36 B/vert */
+#define VTX_RING_CAP 65536          /* verts/frame; ~2.3 MB at 36 B/vert */
 static PlatVtx* s_vring = NULL;
 static int      s_vring_used = 0;
 static int      s_vring_overflow = 0;
@@ -60,6 +61,10 @@ static const void* s_st_tex      = NULL;
 static int         s_st_textured = -1;
 static int         s_st_dep_en = -1, s_st_dep_cmp = -1, s_st_dep_wr = -1;
 static int         s_st_cull   = -1;
+
+/* Cached texture: C3D_Tex plus the uv scale for pow2 padding (1.0 if the
+ * source was already power-of-two). The draw handle points at one of these. */
+typedef struct { uint32_t key, hash; C3D_Tex tex; float uvs, uvt; int used; } PcTexEntry;
 
 void pc_plat_gfx_init(void) {
     gfxInitDefault();
@@ -73,6 +78,7 @@ void pc_plat_gfx_init(void) {
     shaderProgramSetVsh(&s_program, &s_vshader_dvlb->DVLE[0]);
     C3D_BindProgram(&s_program);
     s_uLoc_projView = shaderInstanceGetUniformLocation(s_program.vertexShader, "projView");
+    s_uLoc_uvscale  = shaderInstanceGetUniformLocation(s_program.vertexShader, "uvscale");
 
     /* Attribute layout: v0 pos(3f), v1 color(4f), v2 texcoord(2f) */
     C3D_AttrInfo* attr = C3D_GetAttrInfo();
@@ -165,7 +171,10 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
         s_st_textured = textured;
     }
     if (textured && tex != s_st_tex) {
-        C3D_TexBind(0, (C3D_Tex*)tex);
+        const PcTexEntry* e = (const PcTexEntry*)tex;
+        C3D_TexBind(0, (C3D_Tex*)&e->tex);
+        /* scale texcoords into the used region of the pow2-padded texture */
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale, e->uvs, e->uvt, 1.0f, 1.0f);
         s_st_tex = tex;
     }
 
@@ -179,7 +188,6 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
 
 /* --- Texture cache + PICA tiling --- */
 #define TEX_CACHE_N 384
-typedef struct { uint32_t key, hash; C3D_Tex tex; int used; } PcTexEntry;
 static PcTexEntry s_texcache[TEX_CACHE_N];
 static int s_texcache_n   = 0;
 static int s_texcache_rr  = 0;   /* round-robin eviction cursor when full */
@@ -187,32 +195,38 @@ static int s_texcache_rr  = 0;   /* round-robin eviction cursor when full */
 void* pc_plat_tex_find(uint32_t key, uint32_t hash) {
     for (int i = 0; i < s_texcache_n; i++)
         if (s_texcache[i].used && s_texcache[i].key == key && s_texcache[i].hash == hash)
-            return &s_texcache[i].tex;
+            return &s_texcache[i];
     return NULL;
 }
 
-/* Linear RGBA8 (top-left origin) -> PICA 8x8-tiled, ABGR byte order, V-flipped
- * (PICA texture origin is bottom-left). w,h must be multiples of 8. */
-static void tile_rgba(const u8* lin, u8* out, int w, int h) {
-    int tw = w >> 3;
+static int next_pow2(int x) { int p = 8; while (p < x) p <<= 1; return p; }
+
+/* Linear RGBA8 (top-left origin, w x h) -> PICA 8x8-tiled, ABGR byte order,
+ * V-flipped (PICA origin is bottom-left), placed at the bottom-left of a
+ * pw x ph padded texture (padding zeroed). For pow2 source pw==w, ph==h. */
+static void tile_rgba(const u8* lin, u8* out, int w, int h, int pw, int ph) {
+    int tw = pw >> 3;
+    memset(out, 0, (size_t)pw * ph * 4);
     for (int sy = 0; sy < h; sy++) {
-        int py = h - 1 - sy;                  /* flip for bottom-left origin */
+        int py = h - 1 - sy;                  /* flip within image height */
         for (int sx = 0; sx < w; sx++) {
             int tx = sx >> 3, ty = py >> 3, ox = sx & 7, oy = py & 7;
             int in_tile = (ox & 1) | ((oy & 1) << 1) | ((ox & 2) << 1)
                         | ((oy & 2) << 2) | ((ox & 4) << 2) | ((oy & 4) << 3);
-            const u8* s = lin + (sy * w + sx) * 4;
+            const u8* s = lin + (sy * w + sx) * 4;   /* s = R,G,B,A */
             u8* d = out + ((ty * tw + tx) * 64 + in_tile) * 4;
-            d[0] = s[3]; d[1] = s[2]; d[2] = s[1]; d[3] = s[0];   /* A,B,G,R */
+            d[0] = s[3]; d[1] = s[0]; d[2] = s[1]; d[3] = s[2];   /* PICA order A,R,G,B */
         }
     }
 }
 
 void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
                          int w, int h, int wrap_s, int wrap_t, int filter) {
-    /* PICA needs power-of-two dims in [8,1024]; bail on anything else for now. */
-    if (w < 8 || h < 8 || w > 1024 || h > 1024) return NULL;
-    if ((w & (w - 1)) || (h & (h - 1))) return NULL;
+    if (w < 1 || h < 1 || w > 1024 || h > 1024) return NULL;
+
+    /* Pad non-power-of-two (and <8) dims up to the next pow2 for PICA. */
+    int pw = next_pow2(w), ph = next_pow2(h);
+    if (pw > 1024 || ph > 1024) return NULL;
 
     /* Pick a cache slot (grow, then round-robin evict). */
     PcTexEntry* e;
@@ -225,11 +239,24 @@ void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
     }
     e->used = 0;
 
-    if (!C3D_TexInit(&e->tex, (u16)w, (u16)h, GPU_RGBA8)) return NULL;
+    /* Allocate the texture (linear). On OOM, evict the oldest cached texture and
+     * retry so the current working set always fits whatever linear is free. */
+    int guard = 0;
+    while (!C3D_TexInit(&e->tex, (u16)pw, (u16)ph, GPU_RGBA8)) {
+        int victim = -1;
+        for (int k = 0; k < s_texcache_n; k++) {
+            int idx = (s_texcache_rr + k) % s_texcache_n;
+            if (s_texcache[idx].used && &s_texcache[idx] != e) { victim = idx; break; }
+        }
+        if (victim < 0 || ++guard > TEX_CACHE_N) return NULL;
+        C3D_TexDelete(&s_texcache[victim].tex);
+        s_texcache[victim].used = 0;
+        s_texcache_rr = (victim + 1) % TEX_CACHE_N;
+    }
 
-    u8* tiled = (u8*)linearAlloc((size_t)w * h * 4);
+    u8* tiled = (u8*)linearAlloc((size_t)pw * ph * 4);
     if (!tiled) { C3D_TexDelete(&e->tex); return NULL; }
-    tile_rgba(rgba, tiled, w, h);
+    tile_rgba(rgba, tiled, w, h, pw, ph);
     C3D_TexUpload(&e->tex, tiled);
     linearFree(tiled);
 
@@ -240,7 +267,9 @@ void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
     C3D_TexSetWrap(&e->tex, gs, gt);
 
     e->key = key; e->hash = hash; e->used = 1;
-    return &e->tex;
+    e->uvs = (float)w / (float)pw;
+    e->uvt = (float)h / (float)ph;
+    return e;   /* handle is the entry (C3D_Tex + uv scale) */
 }
 
 /* Per-draw depth + cull state (set from the GX backend before each draw). */
