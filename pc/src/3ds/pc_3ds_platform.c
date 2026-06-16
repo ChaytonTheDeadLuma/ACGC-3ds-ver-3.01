@@ -44,6 +44,15 @@ static const PlatVtx s_tri[3] = {
 };
 static PlatVtx* s_vbo = NULL;
 
+/* Per-frame streaming vertex ring for captured GX geometry. citro3d defers
+ * all draws to C3D_FrameEnd, so each draw within a frame needs its own region;
+ * the ring bump-allocates per draw and resets at frame_begin. Lives in linear
+ * (GPU-visible) memory. Layout matches PcPlatVtx == PlatVtx (9 floats). */
+#define VTX_RING_CAP 98304          /* verts/frame; ~3.5 MB at 36 B/vert */
+static PlatVtx* s_vring = NULL;
+static int      s_vring_used = 0;
+static int      s_vring_overflow = 0;
+
 void pc_plat_gfx_init(void) {
     gfxInitDefault();
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
@@ -77,9 +86,13 @@ void pc_plat_gfx_init(void) {
     /* Upload the test triangle into a linear VBO once. */
     s_vbo = (PlatVtx*)linearAlloc(sizeof(s_tri));
     memcpy(s_vbo, s_tri, sizeof(s_tri));
+
+    /* Streaming ring for captured GX geometry. */
+    s_vring = (PlatVtx*)linearAlloc(VTX_RING_CAP * sizeof(PlatVtx));
 }
 
 void pc_plat_gfx_shutdown(void) {
+    if (s_vring) { linearFree(s_vring); s_vring = NULL; }
     if (s_vbo) { linearFree(s_vbo); s_vbo = NULL; }
     shaderProgramFree(&s_program);
     if (s_vshader_dvlb) { DVLB_Free(s_vshader_dvlb); s_vshader_dvlb = NULL; }
@@ -102,9 +115,41 @@ void pc_plat_draw_test(void) {
     C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
 }
 
+/* Draw captured GX geometry. 'm' is a row-major 4x4: clip = m * vec4(pos,1).
+ * Copies verts into the per-frame ring (bump-allocated) so each draw keeps its
+ * own data alive until C3D_FrameEnd. */
+void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim, const float* m) {
+    if (count <= 0 || !s_vring) return;
+    if (s_vring_used + count > VTX_RING_CAP) { s_vring_overflow += count; return; }
+
+    PlatVtx* dst = s_vring + s_vring_used;
+    memcpy(dst, verts, (size_t)count * sizeof(PlatVtx));
+
+    /* Row-major 4x4 -> C3D_Mtx rows (shader dp4's each row against vec4(pos,1)). */
+    C3D_Mtx mtx;
+    mtx.r[0] = FVec4_New(m[0],  m[1],  m[2],  m[3]);
+    mtx.r[1] = FVec4_New(m[4],  m[5],  m[6],  m[7]);
+    mtx.r[2] = FVec4_New(m[8],  m[9],  m[10], m[11]);
+    mtx.r[3] = FVec4_New(m[12], m[13], m[14], m[15]);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &mtx);
+
+    C3D_BufInfo* buf = C3D_GetBufInfo();
+    BufInfo_Init(buf);
+    BufInfo_Add(buf, dst, sizeof(PlatVtx), 3, 0x210); /* attribs 0,1,2 */
+
+    GPU_Primitive_t gp = GPU_TRIANGLES;
+    if (prim == PC_PRIM_TRISTRIP)     gp = GPU_TRIANGLE_STRIP;
+    else if (prim == PC_PRIM_TRIFAN)  gp = GPU_TRIANGLE_FAN;
+    C3D_DrawArrays(gp, 0, count);
+
+    s_vring_used += count;
+}
+
 void pc_plat_set_clear_color(uint32_t rgba) { s_clear = rgba; }
 
 void pc_plat_frame_begin(void) {
+    s_vring_used = 0;
+    s_vring_overflow = 0;
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
     C3D_RenderTargetClear(s_top, C3D_CLEAR_ALL, s_clear, 0);
     C3D_FrameDrawOn(s_top);
