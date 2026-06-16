@@ -83,6 +83,11 @@ void pc_plat_gfx_init(void) {
     C3D_CullFace(GPU_CULL_NONE);
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_ALL);
 
+    /* Standard alpha blending so textured geometry with alpha composites. */
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+
     /* Upload the test triangle into a linear VBO once. */
     s_vbo = (PlatVtx*)linearAlloc(sizeof(s_tri));
     memcpy(s_vbo, s_tri, sizeof(s_tri));
@@ -116,9 +121,11 @@ void pc_plat_draw_test(void) {
 }
 
 /* Draw captured GX geometry. 'm' is a row-major 4x4: clip = m * vec4(pos,1).
- * Copies verts into the per-frame ring (bump-allocated) so each draw keeps its
- * own data alive until C3D_FrameEnd. */
-void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim, const float* m) {
+ * 'tex' (a C3D_Tex* handle) selects modulate(tex0 * vertex colour); NULL keeps
+ * vertex colour only. Copies verts into the per-frame ring (bump-allocated) so
+ * each draw keeps its own data alive until C3D_FrameEnd. */
+void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
+                        const float* m, const void* tex) {
     if (count <= 0 || !s_vring) return;
     if (s_vring_used + count > VTX_RING_CAP) { s_vring_overflow += count; return; }
 
@@ -133,6 +140,18 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim, const float
     mtx.r[3] = FVec4_New(m[12], m[13], m[14], m[15]);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &mtx);
 
+    /* TEV stage 0: texture * vertex colour, or vertex colour only. */
+    C3D_TexEnv* env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    if (tex) {
+        C3D_TexBind(0, (C3D_Tex*)tex);
+        C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+        C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+    } else {
+        C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+        C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+    }
+
     C3D_BufInfo* buf = C3D_GetBufInfo();
     BufInfo_Init(buf);
     BufInfo_Add(buf, dst, sizeof(PlatVtx), 3, 0x210); /* attribs 0,1,2 */
@@ -143,6 +162,72 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim, const float
     C3D_DrawArrays(gp, 0, count);
 
     s_vring_used += count;
+}
+
+/* --- Texture cache + PICA tiling --- */
+#define TEX_CACHE_N 384
+typedef struct { uint32_t key, hash; C3D_Tex tex; int used; } PcTexEntry;
+static PcTexEntry s_texcache[TEX_CACHE_N];
+static int s_texcache_n   = 0;
+static int s_texcache_rr  = 0;   /* round-robin eviction cursor when full */
+
+void* pc_plat_tex_find(uint32_t key, uint32_t hash) {
+    for (int i = 0; i < s_texcache_n; i++)
+        if (s_texcache[i].used && s_texcache[i].key == key && s_texcache[i].hash == hash)
+            return &s_texcache[i].tex;
+    return NULL;
+}
+
+/* Linear RGBA8 (top-left origin) -> PICA 8x8-tiled, ABGR byte order, V-flipped
+ * (PICA texture origin is bottom-left). w,h must be multiples of 8. */
+static void tile_rgba(const u8* lin, u8* out, int w, int h) {
+    int tw = w >> 3;
+    for (int sy = 0; sy < h; sy++) {
+        int py = h - 1 - sy;                  /* flip for bottom-left origin */
+        for (int sx = 0; sx < w; sx++) {
+            int tx = sx >> 3, ty = py >> 3, ox = sx & 7, oy = py & 7;
+            int in_tile = (ox & 1) | ((oy & 1) << 1) | ((ox & 2) << 1)
+                        | ((oy & 2) << 2) | ((ox & 4) << 2) | ((oy & 4) << 3);
+            const u8* s = lin + (sy * w + sx) * 4;
+            u8* d = out + ((ty * tw + tx) * 64 + in_tile) * 4;
+            d[0] = s[3]; d[1] = s[2]; d[2] = s[1]; d[3] = s[0];   /* A,B,G,R */
+        }
+    }
+}
+
+void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
+                         int w, int h, int wrap_s, int wrap_t, int filter) {
+    /* PICA needs power-of-two dims in [8,1024]; bail on anything else for now. */
+    if (w < 8 || h < 8 || w > 1024 || h > 1024) return NULL;
+    if ((w & (w - 1)) || (h & (h - 1))) return NULL;
+
+    /* Pick a cache slot (grow, then round-robin evict). */
+    PcTexEntry* e;
+    if (s_texcache_n < TEX_CACHE_N) {
+        e = &s_texcache[s_texcache_n++];
+    } else {
+        e = &s_texcache[s_texcache_rr];
+        s_texcache_rr = (s_texcache_rr + 1) % TEX_CACHE_N;
+        if (e->used) C3D_TexDelete(&e->tex);
+    }
+    e->used = 0;
+
+    if (!C3D_TexInit(&e->tex, (u16)w, (u16)h, GPU_RGBA8)) return NULL;
+
+    u8* tiled = (u8*)linearAlloc((size_t)w * h * 4);
+    if (!tiled) { C3D_TexDelete(&e->tex); return NULL; }
+    tile_rgba(rgba, tiled, w, h);
+    C3D_TexUpload(&e->tex, tiled);
+    linearFree(tiled);
+
+    GPU_TEXTURE_FILTER_PARAM f = filter ? GPU_LINEAR : GPU_NEAREST;
+    C3D_TexSetFilter(&e->tex, f, f);
+    GPU_TEXTURE_WRAP_PARAM gs = (wrap_s == 0) ? GPU_CLAMP_TO_EDGE : (wrap_s == 2) ? GPU_MIRRORED_REPEAT : GPU_REPEAT;
+    GPU_TEXTURE_WRAP_PARAM gt = (wrap_t == 0) ? GPU_CLAMP_TO_EDGE : (wrap_t == 2) ? GPU_MIRRORED_REPEAT : GPU_REPEAT;
+    C3D_TexSetWrap(&e->tex, gs, gt);
+
+    e->key = key; e->hash = hash; e->used = 1;
+    return &e->tex;
 }
 
 void pc_plat_set_clear_color(uint32_t rgba) { s_clear = rgba; }

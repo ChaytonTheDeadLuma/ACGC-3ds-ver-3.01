@@ -356,7 +356,8 @@ set(PC_SOURCES
     # game links and boots with rendering/audio/input inert (replaced incrementally).
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_glue.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_glue_cpp.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_gx.c        # GX->citro3d (present + clear color)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_gx.c        # GX->citro3d (geometry + matrices)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_tex.c       # GX textures -> C3D_Tex
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_gx_stubs.c
 )
 else()

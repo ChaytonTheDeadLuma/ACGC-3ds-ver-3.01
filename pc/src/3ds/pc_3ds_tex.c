@@ -1,0 +1,333 @@
+/* pc_3ds_tex.c - GX textures -> citro3d (C3D_Tex), decomp-side.
+ *
+ * Decodes GC tiled texture formats to linear RGBA8 (decoders ported verbatim
+ * from pc/src/pc_gx_texture.c), then hands the RGBA8 to the platform layer
+ * (pc_plat_tex_*) which tiles it for PICA and builds a cached C3D_Tex. Talks to
+ * citro3d only through pc_3ds_backend.h wrappers.
+ *
+ * Minimal-first: single texture unit, modulate(tex0 * vertex color). A material
+ * counts as textured only when TEV stage 0 references a real texmap (tracked via
+ * a minimal GXSetTevOrder); otherwise draws stay vertex-coloured.
+ *
+ * NOTE: functions implemented here must be removed from pc_3ds_gx_stubs.c.
+ */
+#include "pc_platform.h"
+#include "pc_3ds_backend.h"
+#include <string.h>
+#include <stdlib.h>
+
+/* GC texture / TLUT format constants (hardcoded to avoid pulling GXEnum.h). */
+#define GX_TF_I4     0x0
+#define GX_TF_I8     0x1
+#define GX_TF_IA4    0x2
+#define GX_TF_IA8    0x3
+#define GX_TF_RGB565 0x4
+#define GX_TF_RGB5A3 0x5
+#define GX_TF_RGBA8  0x6
+#define GX_TF_C4     0x8
+#define GX_TF_C8     0x9
+#define GX_TF_CMPR   0xE
+#define GX_TL_IA8    0
+#define GX_TL_RGB565 1
+#define GX_TL_RGB5A3 2
+#define GX_TEXMAP_NULL 0xFF
+
+/* GXTexObj layout (TARGET_PC: 22 u32) — must match pc/src/pc_gx_texture.c. */
+#define TEXOBJ_IMAGE_PTR   0
+#define TEXOBJ_WIDTH       1
+#define TEXOBJ_HEIGHT      2
+#define TEXOBJ_FORMAT      3
+#define TEXOBJ_WRAP_S      4
+#define TEXOBJ_WRAP_T      5
+#define TEXOBJ_MIPMAP      6
+#define TEXOBJ_MIN_FILTER  7
+#define TEXOBJ_MAG_FILTER  8
+#define TEXOBJ_TLUT_NAME   17
+#define TEXOBJ_SIZE        22
+#define TLUTOBJ_DATA       0
+#define TLUTOBJ_FORMAT     1
+#define TLUTOBJ_N_ENTRIES  2
+
+/* current texture state shared with pc_3ds_gx.c's flush */
+void* g_pc_3ds_cur_tex   = NULL;   /* handle of most-recently-loaded texture */
+int   g_pc_3ds_tex_active = 0;     /* does the current material sample a texmap? */
+
+extern void pc_3ds_gx_flush_if_complete(void);  /* in pc_3ds_gx.c */
+
+/* --- TLUT slots --- */
+static struct { const void* data; int format; int n_entries; } s_tlut[16];
+
+/* =================================================================== */
+/* GC texture format decoders (tile layout -> linear RGBA8)            */
+/* Ported verbatim from pc/src/pc_gx_texture.c.                        */
+/* =================================================================== */
+static inline u16 read_be16(const u8* p) { return (u16)((p[0] << 8) | p[1]); }
+
+static void decode_I4(const u8* src, u8* dst, int w, int h) {
+    int bw = (w + 7) / 8, bh = (h + 7) / 8;
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++)
+        for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x += 2) {
+            u8 val = *src++;
+            int px0 = bx * 8 + x, py = by * 8 + y, px1 = px0 + 1;
+            u8 i0 = (val >> 4) | (val & 0xF0);
+            u8 i1 = (val & 0x0F) | ((val & 0x0F) << 4);
+            if (px0 < w && py < h) { int idx = (py*w+px0)*4; dst[idx]=dst[idx+1]=dst[idx+2]=i0; dst[idx+3]=i0; }
+            if (px1 < w && py < h) { int idx = (py*w+px1)*4; dst[idx]=dst[idx+1]=dst[idx+2]=i1; dst[idx+3]=i1; }
+        }
+}
+static void decode_I8(const u8* src, u8* dst, int w, int h) {
+    int bw = (w + 7) / 8, bh = (h + 3) / 4;
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++)
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 8; x++) {
+            u8 val = *src++;
+            int px = bx*8+x, py = by*4+y;
+            if (px < w && py < h) { int idx=(py*w+px)*4; dst[idx]=dst[idx+1]=dst[idx+2]=val; dst[idx+3]=val; }
+        }
+}
+static void decode_IA4(const u8* src, u8* dst, int w, int h) {
+    int bw = (w + 7) / 8, bh = (h + 3) / 4;
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++)
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 8; x++) {
+            u8 val = *src++;
+            int px = bx*8+x, py = by*4+y;
+            if (px < w && py < h) {
+                u8 a = (val >> 4) | (val & 0xF0);
+                u8 i = (val & 0x0F) | ((val & 0x0F) << 4);
+                int idx=(py*w+px)*4; dst[idx]=dst[idx+1]=dst[idx+2]=i; dst[idx+3]=a;
+            }
+        }
+}
+static void decode_IA8(const u8* src, u8* dst, int w, int h) {
+    int bw = (w + 3) / 4, bh = (h + 3) / 4;
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++)
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+            u8 a = *src++, i = *src++;
+            int px = bx*4+x, py = by*4+y;
+            if (px < w && py < h) { int idx=(py*w+px)*4; dst[idx]=dst[idx+1]=dst[idx+2]=i; dst[idx+3]=a; }
+        }
+}
+static void decode_RGB565(const u8* src, u8* dst, int w, int h) {
+    int bw = (w + 3) / 4, bh = (h + 3) / 4;
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++)
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+            u16 val = (src[0] << 8) | src[1]; src += 2;
+            int px = bx*4+x, py = by*4+y;
+            if (px < w && py < h) {
+                u8 r = ((val >> 11) & 0x1F) * 255 / 31;
+                u8 g = ((val >> 5) & 0x3F) * 255 / 63;
+                u8 b = (val & 0x1F) * 255 / 31;
+                int idx=(py*w+px)*4; dst[idx]=r; dst[idx+1]=g; dst[idx+2]=b; dst[idx+3]=255;
+            }
+        }
+}
+static void decode_rgb5a3_entry(u16 val, u8* r, u8* g, u8* b, u8* a) {
+    if (val & 0x8000) {
+        *r = ((val >> 10) & 0x1F) * 255 / 31; *g = ((val >> 5) & 0x1F) * 255 / 31;
+        *b = (val & 0x1F) * 255 / 31; *a = 255;
+    } else {
+        *a = ((val >> 12) & 0x07) * 255 / 7; *r = ((val >> 8) & 0x0F) * 255 / 15;
+        *g = ((val >> 4) & 0x0F) * 255 / 15; *b = (val & 0x0F) * 255 / 15;
+    }
+}
+static void decode_rgb565_entry(u16 val, u8* r, u8* g, u8* b, u8* a) {
+    *r = (u8)(((val >> 11) & 0x1F) * 255 / 31); *g = (u8)(((val >> 5) & 0x3F) * 255 / 63);
+    *b = (u8)((val & 0x1F) * 255 / 31); *a = 255;
+}
+static void decode_RGB5A3(const u8* src, u8* dst, int w, int h) {
+    int bw = (w + 3) / 4, bh = (h + 3) / 4;
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++)
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+            u16 val = (src[0] << 8) | src[1]; src += 2;
+            int px = bx*4+x, py = by*4+y;
+            if (px < w && py < h) { int idx=(py*w+px)*4; decode_rgb5a3_entry(val,&dst[idx],&dst[idx+1],&dst[idx+2],&dst[idx+3]); }
+        }
+}
+static void decode_RGBA8(const u8* src, u8* dst, int w, int h) {
+    int bw = (w + 3) / 4, bh = (h + 3) / 4;
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++) {
+        u8 ar[16][2];
+        for (int i = 0; i < 16; i++) { ar[i][0] = *src++; ar[i][1] = *src++; }
+        for (int i = 0; i < 16; i++) {
+            int x = i % 4, y = i / 4, px = bx*4+x, py = by*4+y;
+            u8 g = *src++, b = *src++;
+            if (px < w && py < h) { int idx=(py*w+px)*4; dst[idx]=ar[i][1]; dst[idx+1]=g; dst[idx+2]=b; dst[idx+3]=ar[i][0]; }
+        }
+    }
+}
+static void decode_CMPR(const u8* src, u8* dst, int w, int h) {
+    int bw = (w + 7) / 8, bh = (h + 7) / 8;
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++)
+        for (int sub = 0; sub < 4; sub++) {
+            int sx = (sub & 1) * 4, sy = (sub >> 1) * 4;
+            u16 c0 = (src[0] << 8) | src[1], c1 = (src[2] << 8) | src[3]; src += 4;
+            u8 pal[4][4];
+            pal[0][0]=((c0>>11)&0x1F)*255/31; pal[0][1]=((c0>>5)&0x3F)*255/63; pal[0][2]=(c0&0x1F)*255/31; pal[0][3]=255;
+            pal[1][0]=((c1>>11)&0x1F)*255/31; pal[1][1]=((c1>>5)&0x3F)*255/63; pal[1][2]=(c1&0x1F)*255/31; pal[1][3]=255;
+            if (c0 > c1) {
+                for (int c = 0; c < 3; c++) { pal[2][c]=(2*pal[0][c]+pal[1][c])/3; pal[3][c]=(pal[0][c]+2*pal[1][c])/3; }
+                pal[2][3]=pal[3][3]=255;
+            } else {
+                for (int c = 0; c < 3; c++) pal[2][c]=(pal[0][c]+pal[1][c])/2;
+                pal[2][3]=255; pal[3][0]=pal[3][1]=pal[3][2]=0; pal[3][3]=0;
+            }
+            for (int y = 0; y < 4; y++) {
+                u8 row = *src++;
+                for (int x = 0; x < 4; x++) {
+                    int ci = (row >> (6 - x*2)) & 3, px = bx*8+sx+x, py = by*8+sy+y;
+                    if (px < w && py < h) { int idx=(py*w+px)*4; dst[idx]=pal[ci][0]; dst[idx+1]=pal[ci][1]; dst[idx+2]=pal[ci][2]; dst[idx+3]=pal[ci][3]; }
+                }
+            }
+        }
+}
+static void build_palette(const void* tlut, int fmt, int n, u8 pal[256][4]) {
+    for (int i = 0; i < 256; i++) { pal[i][0]=pal[i][1]=pal[i][2]=(u8)i; pal[i][3]=255; }
+    if (!tlut || n <= 0) return;
+    if (n > 256) n = 256;
+    const u8* pb = (const u8*)tlut;
+    for (int i = 0; i < n; i++) {
+        u16 val = read_be16(pb + i*2);  /* ROM/JSystem TLUTs are big-endian */
+        if (fmt == GX_TL_RGB5A3)      decode_rgb5a3_entry(val,&pal[i][0],&pal[i][1],&pal[i][2],&pal[i][3]);
+        else if (fmt == GX_TL_RGB565) decode_rgb565_entry(val,&pal[i][0],&pal[i][1],&pal[i][2],&pal[i][3]);
+        else { pal[i][0]=pal[i][1]=pal[i][2]=(u8)(val>>8); pal[i][3]=(u8)(val&0xFF); } /* IA8 */
+    }
+}
+static void decode_CI4(const u8* src, u8* dst, int w, int h, const u8 pal[256][4]) {
+    int bw = (w + 7) / 8, bh = (h + 7) / 8;
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++)
+        for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x += 2) {
+            u8 val = *src++;
+            int px0 = bx*8+x, py = by*8+y, px1 = px0+1, ci0 = (val>>4)&0xF, ci1 = val&0xF;
+            if (px0 < w && py < h) { int idx=(py*w+px0)*4; dst[idx]=pal[ci0][0]; dst[idx+1]=pal[ci0][1]; dst[idx+2]=pal[ci0][2]; dst[idx+3]=pal[ci0][3]; }
+            if (px1 < w && py < h) { int idx=(py*w+px1)*4; dst[idx]=pal[ci1][0]; dst[idx+1]=pal[ci1][1]; dst[idx+2]=pal[ci1][2]; dst[idx+3]=pal[ci1][3]; }
+        }
+}
+static void decode_CI8(const u8* src, u8* dst, int w, int h, const u8 pal[256][4]) {
+    int bw = (w + 7) / 8, bh = (h + 3) / 4;
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++)
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 8; x++) {
+            u8 val = *src++;
+            int px = bx*8+x, py = by*4+y;
+            if (px < w && py < h) { int idx=(py*w+px)*4; dst[idx]=pal[val][0]; dst[idx+1]=pal[val][1]; dst[idx+2]=pal[val][2]; dst[idx+3]=pal[val][3]; }
+        }
+}
+static int gc_format_bpp(u32 fmt) {
+    switch (fmt) {
+        case GX_TF_I4: case GX_TF_C4: case GX_TF_CMPR: return 4;
+        case GX_TF_I8: case GX_TF_IA4: case GX_TF_C8: return 8;
+        case GX_TF_IA8: case GX_TF_RGB565: case GX_TF_RGB5A3: return 16;
+        case GX_TF_RGBA8: return 32;
+        default: return 8;
+    }
+}
+static u32 tex_hash(const void* data, int w, int h, u32 fmt) {
+    if (!data) return 0;
+    int n = (w * h * gc_format_bpp(fmt)) / 8;
+    const u8* p = (const u8*)data;
+    u32 hsh = 0x811c9dc5u;
+    int lim = n < 512 ? n : 256;
+    for (int i = 0; i < lim; i++) { hsh ^= p[i]; hsh *= 16777619u; }
+    if (n > 512) for (int i = n - 256; i < n; i++) { hsh ^= p[i]; hsh *= 16777619u; }
+    return hsh;
+}
+
+/* =================================================================== */
+/* GX texture object API                                               */
+/* =================================================================== */
+void GXInitTexObj(void* obj, void* img, u16 w, u16 h, u32 fmt, u32 ws, u32 wt, u8 mip) {
+    u32* o = (u32*)obj;
+    memset(o, 0, TEXOBJ_SIZE * sizeof(u32));
+    o[TEXOBJ_IMAGE_PTR] = (u32)(uintptr_t)img;
+    o[TEXOBJ_WIDTH] = w; o[TEXOBJ_HEIGHT] = h; o[TEXOBJ_FORMAT] = fmt;
+    o[TEXOBJ_WRAP_S] = ws; o[TEXOBJ_WRAP_T] = wt; o[TEXOBJ_MIPMAP] = mip;
+    o[TEXOBJ_MIN_FILTER] = 1; o[TEXOBJ_MAG_FILTER] = 1;
+    o[TEXOBJ_TLUT_NAME] = 0xFFFFFFFFu;
+}
+void GXInitTexObjCI(void* obj, void* img, u16 w, u16 h, u32 fmt, u32 ws, u32 wt, u8 mip, u32 tlut) {
+    GXInitTexObj(obj, img, w, h, fmt, ws, wt, mip);
+    ((u32*)obj)[TEXOBJ_TLUT_NAME] = tlut;
+}
+void GXInitTexObjData(void* obj, void* img) { ((u32*)obj)[TEXOBJ_IMAGE_PTR] = (u32)(uintptr_t)img; }
+void GXInitTexObjLOD(void* obj, u32 minf, u32 magf, float a, float b, float c, u8 d, u8 e, u32 f) {
+    (void)a;(void)b;(void)c;(void)d;(void)e;(void)f;
+    ((u32*)obj)[TEXOBJ_MIN_FILTER] = minf; ((u32*)obj)[TEXOBJ_MAG_FILTER] = magf;
+}
+void GXInitTexObjWrapMode(void* obj, u32 s, u32 t) {
+    ((u32*)obj)[TEXOBJ_WRAP_S] = s; ((u32*)obj)[TEXOBJ_WRAP_T] = t;
+}
+
+void GXInitTlutObj(void* obj, void* lut, u32 fmt, u16 n) {
+    u32* o = (u32*)obj;
+    memset(o, 0, 4 * sizeof(u32));
+    o[TLUTOBJ_DATA] = (u32)(uintptr_t)lut; o[TLUTOBJ_FORMAT] = fmt; o[TLUTOBJ_N_ENTRIES] = n;
+}
+void GXLoadTlut(void* obj, u32 idx) {
+    pc_3ds_gx_flush_if_complete();
+    if (idx >= 16) return;
+    u32* o = (u32*)obj;
+    s_tlut[idx].data = (const void*)(uintptr_t)o[TLUTOBJ_DATA];
+    s_tlut[idx].format = (int)o[TLUTOBJ_FORMAT];
+    s_tlut[idx].n_entries = (int)o[TLUTOBJ_N_ENTRIES];
+}
+
+void GXLoadTexObj(void* obj, u32 id) {
+    pc_3ds_gx_flush_if_complete();
+    (void)id;
+    u32* o = (u32*)obj;
+    void* img = (void*)(uintptr_t)o[TEXOBJ_IMAGE_PTR];
+    int w = (int)o[TEXOBJ_WIDTH], h = (int)o[TEXOBJ_HEIGHT];
+    u32 fmt = o[TEXOBJ_FORMAT];
+    u32 ws = o[TEXOBJ_WRAP_S], wt = o[TEXOBJ_WRAP_T], filt = o[TEXOBJ_MIN_FILTER];
+
+    if (!img || w <= 0 || h <= 0 || w > 1024 || h > 1024) { g_pc_3ds_cur_tex = NULL; return; }
+
+    /* CI formats need their TLUT folded into the content key. */
+    u32 tlut_hash = 0;
+    int tlut_name = (fmt == GX_TF_C4 || fmt == GX_TF_C8) ? (int)o[TEXOBJ_TLUT_NAME] : -1;
+    if (tlut_name >= 0 && tlut_name < 16 && s_tlut[tlut_name].data)
+        tlut_hash = tex_hash(s_tlut[tlut_name].data, 16, 16, GX_TF_RGB5A3);
+
+    u32 key  = o[TEXOBJ_IMAGE_PTR];
+    u32 hash = tex_hash(img, w, h, fmt) ^ (tlut_hash * 2654435761u);
+
+    /* Cache hit: bind existing C3D_Tex. */
+    void* cached = pc_plat_tex_find(key, hash);
+    if (cached) { g_pc_3ds_cur_tex = cached; return; }
+
+    /* Decode GC -> linear RGBA8, then hand to the platform tiler/uploader. */
+    u8* rgba = (u8*)malloc((size_t)w * h * 4);
+    if (!rgba) { g_pc_3ds_cur_tex = NULL; return; }
+    memset(rgba, 0, (size_t)w * h * 4);
+
+    u8 pal[256][4];
+    if (tlut_name >= 0 && tlut_name < 16 && s_tlut[tlut_name].data)
+        build_palette(s_tlut[tlut_name].data, s_tlut[tlut_name].format, s_tlut[tlut_name].n_entries, pal);
+    else
+        build_palette(NULL, 0, 0, pal);
+
+    switch (fmt) {
+        case GX_TF_I4:     decode_I4(img, rgba, w, h); break;
+        case GX_TF_I8:     decode_I8(img, rgba, w, h); break;
+        case GX_TF_IA4:    decode_IA4(img, rgba, w, h); break;
+        case GX_TF_IA8:    decode_IA8(img, rgba, w, h); break;
+        case GX_TF_RGB565: decode_RGB565(img, rgba, w, h); break;
+        case GX_TF_RGB5A3: decode_RGB5A3(img, rgba, w, h); break;
+        case GX_TF_RGBA8:  decode_RGBA8(img, rgba, w, h); break;
+        case GX_TF_C4:     decode_CI4(img, rgba, w, h, pal); break;
+        case GX_TF_C8:     decode_CI8(img, rgba, w, h, pal); break;
+        case GX_TF_CMPR:   decode_CMPR(img, rgba, w, h); break;
+        default: free(rgba); g_pc_3ds_cur_tex = NULL; return;
+    }
+
+    g_pc_3ds_cur_tex = pc_plat_tex_upload(key, hash, rgba, w, h, (int)ws, (int)wt, (int)filt);
+    free(rgba);
+}
+
+void GXInvalidateTexAll(void) { /* no TMEM to flush; cache keys on ptr+hash */ }
+
+/* Minimal TEV order: we only need to know whether stage 0 samples a texture, so
+ * untextured materials stay vertex-coloured instead of reusing the last texture.
+ * Full TEV mapping comes later. */
+void GXSetTevOrder(u32 stage, u32 coord, u32 map, u32 color) {
+    (void)coord; (void)color;
+    if (stage == 0) g_pc_3ds_tex_active = (map != GX_TEXMAP_NULL && map < 8);
+}

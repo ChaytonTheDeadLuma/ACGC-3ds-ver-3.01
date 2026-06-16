@@ -29,6 +29,10 @@ typedef struct { u8 r, g, b, a; } GXColor;
 
 extern u32 pc_frame_counter;  /* defined in pc_3ds_glue.c */
 
+/* Current texture state — set by pc_3ds_tex.c (GXLoadTexObj/GXSetTevOrder). */
+extern void* g_pc_3ds_cur_tex;
+extern int   g_pc_3ds_tex_active;
+
 /* ------------------------------------------------------------------ */
 /* Matrix state                                                        */
 /* ------------------------------------------------------------------ */
@@ -103,6 +107,9 @@ static void gx_flush(void) {
     mat4_mul(pm, s_proj, s_posmtx[s_cur_mtx]);
     mat4_mul(pv, POST, pm);
 
+    /* Texture only if the current material's TEV stage 0 samples a texmap. */
+    const void* tex = g_pc_3ds_tex_active ? g_pc_3ds_cur_tex : NULL;
+
     if (s_prim == GX_QUADS) {
         int tn = 0;
         for (int q = 0; q + 4 <= n; q += 4) {
@@ -113,13 +120,13 @@ static void gx_flush(void) {
             s_exp[tn++] = s_cap[q+2];
             s_exp[tn++] = s_cap[q+3];
         }
-        pc_plat_draw_verts(s_exp, tn, PC_PRIM_TRIANGLES, pv);
+        pc_plat_draw_verts(s_exp, tn, PC_PRIM_TRIANGLES, pv, tex);
     } else if (s_prim == GX_TRIANGLES) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIANGLES, pv);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIANGLES, pv, tex);
     } else if (s_prim == GX_TRIANGLESTRIP) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRISTRIP, pv);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRISTRIP, pv, tex);
     } else if (s_prim == GX_TRIANGLEFAN) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIFAN, pv);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIFAN, pv, tex);
     }
     /* GX_LINES / GX_POINTS: not drawn during bring-up. */
 }
@@ -211,6 +218,10 @@ void GXSetCurrentMtx(u32 id) {
     u32 slot = id / 3;
     if (slot < 10) s_cur_mtx = (int)slot;
 }
+
+/* Public wrapper so pc_3ds_tex.c can flush an in-progress batch before changing
+ * texture/TLUT state (mirrors pc_gx_flush_if_begin_complete on desktop). */
+void pc_3ds_gx_flush_if_complete(void) { flush_if_complete(); }
 
 /* ------------------------------------------------------------------ */
 /* Frame present                                                       */

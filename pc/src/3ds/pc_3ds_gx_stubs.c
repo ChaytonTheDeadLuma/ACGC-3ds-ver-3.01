@@ -25,17 +25,10 @@ int GXInitLightAttn(void) { return 0; }
 int GXInitLightColor(void) { return 0; }
 int GXInitLightDir(void) { return 0; }
 int GXInitLightPos(void) { return 0; }
-int GXInitTexObj(void) { return 0; }
-int GXInitTexObjCI(void) { return 0; }
-int GXInitTexObjLOD(void) { return 0; }
-int GXInitTlutObj(void) { return 0; }
-int GXInvalidateTexAll(void) { return 0; }
 int GXInvalidateVtxCache(void) { return 0; }
 int GXLoadLightObjImm(void) { return 0; }
 int GXLoadNrmMtxImm(void) { return 0; }
 int GXLoadTexMtxImm(void) { return 0; }
-int GXLoadTexObj(void) { return 0; }
-int GXLoadTlut(void) { return 0; }
 int GXNormal3f32(void) { return 0; }
 int GXPixModeSync(void) { return 0; }
 int GXReadXfRasMetric(void) { return 0; }
@@ -84,7 +77,6 @@ int GXSetTevDirect(void) { return 0; }
 int GXSetTevKAlphaSel(void) { return 0; }
 int GXSetTevKColorSel(void) { return 0; }
 int GXSetTevOp(void) { return 0; }
-int GXSetTevOrder(void) { return 0; }
 int GXSetTevSwapMode(void) { return 0; }
 int GXSetTevSwapModeTable(void) { return 0; }
 int GXSetTexCoordGen2(void) { return 0; }

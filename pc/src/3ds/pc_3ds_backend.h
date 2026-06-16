@@ -50,9 +50,19 @@ enum {
 };
 
 /* Draw captured geometry into the open frame. 'mtx16' is a row-major 4x4
- * transform applied as clip = mtx * vec4(pos, 1). Must be called between
- * pc_plat_frame_begin/end. Verts are copied into a per-frame ring buffer. */
-void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim, const float* mtx16);
+ * transform applied as clip = mtx * vec4(pos, 1). 'tex' is a texture handle
+ * from pc_plat_tex_* (NULL = untextured, vertex colour only). Must be called
+ * between pc_plat_frame_begin/end. Verts are copied into a per-frame ring. */
+void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
+                        const float* mtx16, const void* tex);
+
+/* --- Textures (citro3d C3D_Tex) --- */
+/* Look up a cached texture by (key=source ptr, hash=content). NULL if absent. */
+void* pc_plat_tex_find(uint32_t key, uint32_t hash);
+/* Tile linear RGBA8 (top-left origin) for PICA, build/cache a C3D_Tex, return
+ * its handle (NULL on failure). wrap_s/wrap_t/filter use GX enum values. */
+void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
+                         int w, int h, int wrap_s, int wrap_t, int filter);
 
 #ifdef __cplusplus
 }
