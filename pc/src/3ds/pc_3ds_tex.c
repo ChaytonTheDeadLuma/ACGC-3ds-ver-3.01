@@ -67,8 +67,13 @@ extern void pc_3ds_gx_flush_if_complete(void);  /* in pc_3ds_gx.c */
 int g_dbg_load_ok = 0, g_dbg_load_fail = 0, g_dbg_load_skip = 0,
     g_dbg_load_cached = 0, g_dbg_load_unkfmt = 0;
 
-/* --- TLUT slots --- */
-static struct { const void* data; int format; int n_entries; } s_tlut[16];
+/* --- TLUT slots --- (is_be: 1 = ROM/JSystem big-endian, 0 = emu64 native LE) */
+static struct { const void* data; int format; int n_entries; int is_be; } s_tlut[16];
+
+/* emu64 marks its software-converted (native little-endian) palettes via this. */
+void pc_gx_tlut_set_native_le(unsigned int idx) {
+    if (idx < 16) s_tlut[idx].is_be = 0;
+}
 
 /* =================================================================== */
 /* GC texture format decoders (tile layout -> linear RGBA8)            */
@@ -192,16 +197,18 @@ static void decode_CMPR(const u8* src, u8* dst, int w, int h) {
             }
         }
 }
-static void build_palette(const void* tlut, int fmt, int n, u8 pal[256][4]) {
+static void build_palette(const void* tlut, int fmt, int n, u8 pal[256][4], int is_be) {
     for (int i = 0; i < 256; i++) { pal[i][0]=pal[i][1]=pal[i][2]=(u8)i; pal[i][3]=255; }
     if (!tlut || n <= 0) return;
     if (n > 256) n = 256;
     const u8* pb = (const u8*)tlut;
+    const u16* pw = (const u16*)tlut;
     for (int i = 0; i < n; i++) {
-        u16 val = read_be16(pb + i*2);  /* ROM/JSystem TLUTs are big-endian */
+        u16 val = is_be ? read_be16(pb + i*2) : pw[i];   /* emu64 TLUTs are native LE */
         if (fmt == GX_TL_RGB5A3)      decode_rgb5a3_entry(val,&pal[i][0],&pal[i][1],&pal[i][2],&pal[i][3]);
         else if (fmt == GX_TL_RGB565) decode_rgb565_entry(val,&pal[i][0],&pal[i][1],&pal[i][2],&pal[i][3]);
-        else { pal[i][0]=pal[i][1]=pal[i][2]=(u8)(val>>8); pal[i][3]=(u8)(val&0xFF); } /* IA8 */
+        else if (is_be) { pal[i][0]=pal[i][1]=pal[i][2]=(u8)(val>>8); pal[i][3]=(u8)(val&0xFF); } /* IA8 BE */
+        else            { pal[i][0]=pal[i][1]=pal[i][2]=(u8)(val&0xFF); pal[i][3]=(u8)(val>>8); } /* IA8 LE */
     }
 }
 static void decode_CI4(const u8* src, u8* dst, int w, int h, const u8 pal[256][4]) {
@@ -280,6 +287,7 @@ void GXLoadTlut(void* obj, u32 idx) {
     s_tlut[idx].data = (const void*)(uintptr_t)o[TLUTOBJ_DATA];
     s_tlut[idx].format = (int)o[TLUTOBJ_FORMAT];
     s_tlut[idx].n_entries = (int)o[TLUTOBJ_N_ENTRIES];
+    s_tlut[idx].is_be = 1;   /* default BE (ROM/JSystem); emu64 overrides via _set_native_le */
 }
 
 void GXLoadTexObj(void* obj, u32 id) {
@@ -313,9 +321,9 @@ void GXLoadTexObj(void* obj, u32 id) {
 
     u8 pal[256][4];
     if (tlut_name >= 0 && tlut_name < 16 && s_tlut[tlut_name].data)
-        build_palette(s_tlut[tlut_name].data, s_tlut[tlut_name].format, s_tlut[tlut_name].n_entries, pal);
+        build_palette(s_tlut[tlut_name].data, s_tlut[tlut_name].format, s_tlut[tlut_name].n_entries, pal, s_tlut[tlut_name].is_be);
     else
-        build_palette(NULL, 0, 0, pal);
+        build_palette(NULL, 0, 0, pal, 1);
 
     switch (fmt) {
         case GX_TF_I4:     decode_I4(img, rgba, w, h); break;

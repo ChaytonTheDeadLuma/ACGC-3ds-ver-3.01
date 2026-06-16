@@ -95,7 +95,6 @@ int pc_crash_get_jmpbuf(void) { return 0; }
 int pc_crash_protection_init(void) { return 0; }
 int pc_crash_set_jmpbuf(void) { return 0; }
 int pc_gx_begin_frame(void) { return 0; }
-int pc_gx_tlut_set_native_le(void) { return 0; }
 int pc_model_viewer_cleanup(void) { return 0; }
 int pc_model_viewer_init(void) { return 0; }
 int pc_platform_shutdown(void) { return 0; }
