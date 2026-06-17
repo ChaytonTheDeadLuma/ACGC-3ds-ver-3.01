@@ -70,6 +70,7 @@ void pc_plat_set_texmtx(const float m[8]) {
     if (s_uLoc_texmtx < 0) return;
     if (!s_st_texmtx_dirty && memcmp(m, s_st_texmtx, sizeof(s_st_texmtx)) == 0)
         return;
+    pc_plat_draw_flush();
     memcpy(s_st_texmtx, m, sizeof(s_st_texmtx));
     s_st_texmtx_dirty = 0;
     C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx,   m[0], m[1], m[2], m[3]);
@@ -80,6 +81,16 @@ void pc_plat_set_texmtx(const float m[8]) {
  * lighting unit.  Called from gx_flush before each draw. */
 void pc_plat_apply_gx_lights(void) {
     GxLightState* gl = &g_gx_light;
+
+    /* Dirty-track: lighting state persists in C3D across draws/frames, so only
+     * reconfigure (and break the draw batch) when it actually changes. */
+    static GxLightState s_applied;
+    static int s_applied_valid = 0;
+    if (s_applied_valid && memcmp(&s_applied, gl, sizeof(GxLightState)) == 0)
+        return;
+    pc_plat_draw_flush();
+    s_applied = *gl;
+    s_applied_valid = 1;
 
     if (!gl->enabled || gl->num_chans == 0) {
         for (int i = 0; i < 8; i++)
@@ -146,6 +157,21 @@ static int         s_st_dep_en = -1, s_st_dep_cmp = -1, s_st_dep_wr = -1;
 static int         s_st_cull   = -1;
 static int         s_st_at_en = -1, s_st_at_cmp = -1, s_st_at_ref = -1;
 static int         s_st_bl_en = -1, s_st_bl_src = -1, s_st_bl_dst = -1;
+
+/* Draw-call batching: consecutive same-state GX_TRIANGLES batches are contiguous
+ * in the ring, so merge them into one C3D_DrawArrays. Any state change flushes
+ * the pending batch first (so it draws with the correct prior state). */
+static int             s_batch_active = 0;
+static int             s_batch_first = 0, s_batch_count = 0;
+static GPU_Primitive_t s_batch_gp = GPU_TRIANGLES;
+
+void pc_plat_draw_flush(void) {
+    if (s_batch_active) {
+        C3D_DrawArrays(s_batch_gp, s_batch_first, s_batch_count);
+        s_batch_active = 0;
+        g_perf_draw_calls++;
+    }
+}
 
 /* Cached texture: C3D_Tex plus the uv scale for pow2 padding (1.0 if the
  * source was already power-of-two). The draw handle points at one of these. */
@@ -273,44 +299,55 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
     mtx.r[1] = FVec4_New(m[4],  m[5],  m[6],  m[7]);
     mtx.r[2] = FVec4_New(m[8],  m[9],  m[10], m[11]);
     mtx.r[3] = FVec4_New(m[12], m[13], m[14], m[15]);
-    if (s_st_projView_dirty || memcmp(&s_st_projView_mtx, &mtx, sizeof(mtx))) {
-        s_st_projView_mtx = mtx;
-        s_st_projView_dirty = 0;
-        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &mtx);
-    }
-
-    /* TEV stage 0: reconfigure only when the combine mode changes. */
-    if (combine != s_st_combine) {
-        C3D_TexEnv* env = C3D_GetTexEnv(0);
-        C3D_TexEnvInit(env);
-        if (combine == PC_CB_REPLACE_TEX) {
-            C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
-            C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-        } else if (combine == PC_CB_REPLACE_COLOR) {
-            C3D_TexEnvSrc(env, C3D_Both, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR);
-            C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-        } else { /* PC_CB_MODULATE */
-            C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR);
-            C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-        }
-        s_st_combine = combine;
-    }
-    if (tex && tex != s_st_tex) {
-        const PcTexEntry* e = (const PcTexEntry*)tex;
-        C3D_TexBind(0, (C3D_Tex*)&e->tex);
-        /* scale texcoords into the used region of the pow2-padded texture */
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale, e->uvs, e->uvt, 1.0f, 1.0f);
-        s_st_tex = tex;
-    }
+    int mtx_change     = s_st_projView_dirty || memcmp(&s_st_projView_mtx, &mtx, sizeof(mtx)) != 0;
+    int combine_change = (combine != s_st_combine);
+    int tex_change     = (tex && tex != s_st_tex);
 
     GPU_Primitive_t gp = GPU_TRIANGLES;
     if (prim == PC_PRIM_TRISTRIP)     gp = GPU_TRIANGLE_STRIP;
     else if (prim == PC_PRIM_TRIFAN)  gp = GPU_TRIANGLE_FAN;
-    C3D_DrawArrays(gp, first, count);
+
+    /* Any GPU state change flushes the pending batch first (so it draws with the
+     * prior state), then applies the change. */
+    if (mtx_change || combine_change || tex_change) {
+        pc_plat_draw_flush();
+        if (mtx_change) {
+            s_st_projView_mtx = mtx; s_st_projView_dirty = 0;
+            C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &mtx);
+        }
+        if (combine_change) {
+            C3D_TexEnv* env = C3D_GetTexEnv(0);
+            C3D_TexEnvInit(env);
+            if (combine == PC_CB_REPLACE_TEX) {
+                C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
+                C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+            } else if (combine == PC_CB_REPLACE_COLOR) {
+                C3D_TexEnvSrc(env, C3D_Both, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR);
+                C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+            } else { /* PC_CB_MODULATE */
+                C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR);
+                C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+            }
+            s_st_combine = combine;
+        }
+        if (tex_change) {
+            const PcTexEntry* e = (const PcTexEntry*)tex;
+            C3D_TexBind(0, (C3D_Tex*)&e->tex);
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale, e->uvs, e->uvt, 1.0f, 1.0f);
+            s_st_tex = tex;
+        }
+    }
+
+    /* Merge contiguous same-state GX_TRIANGLES batches into one draw. */
+    if (s_batch_active && gp == s_batch_gp && gp == GPU_TRIANGLES) {
+        s_batch_count += count;
+    } else {
+        pc_plat_draw_flush();
+        s_batch_first = first; s_batch_count = count; s_batch_gp = gp; s_batch_active = 1;
+    }
 
     s_vring_used += count;
     g_perf_draw_ticks += pc_plat_ticks() - _t0;
-    g_perf_draw_calls++;
 }
 
 /* --- Texture cache + PICA tiling --- */
@@ -403,6 +440,7 @@ void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
 /* Per-draw depth + cull state (set from the GX backend before each draw). */
 void pc_plat_set_depth(int enable, int cmp, int write) {
     if (enable == s_st_dep_en && cmp == s_st_dep_cmp && write == s_st_dep_wr) return;
+    pc_plat_draw_flush();
     s_st_dep_en = enable; s_st_dep_cmp = cmp; s_st_dep_wr = write;
     /* PICA depth is inverted vs the GameCube (near = larger depth; the buffer is
      * cleared to 0 = far), so each GC compare maps to its reverse. */
@@ -422,6 +460,7 @@ void pc_plat_set_depth(int enable, int cmp, int write) {
 /* Blend: GX_BM_NONE -> opaque (replace), GX_BM_BLEND -> map the factors. */
 void pc_plat_set_blend(int enable, int src, int dst) {
     if (enable == s_st_bl_en && src == s_st_bl_src && dst == s_st_bl_dst) return;
+    pc_plat_draw_flush();
     s_st_bl_en = enable; s_st_bl_src = src; s_st_bl_dst = dst;
     static const GPU_BLENDFACTOR bf[8] = {
         GPU_ZERO, GPU_ONE, GPU_SRC_COLOR, GPU_ONE_MINUS_SRC_COLOR,
@@ -438,6 +477,7 @@ void pc_plat_set_blend(int enable, int src, int dst) {
 /* Alpha test uses normal (non-inverted) compare semantics. */
 void pc_plat_set_alpha_test(int enable, int cmp, int ref) {
     if (enable == s_st_at_en && cmp == s_st_at_cmp && ref == s_st_at_ref) return;
+    pc_plat_draw_flush();
     s_st_at_en = enable; s_st_at_cmp = cmp; s_st_at_ref = ref;
     static const GPU_TESTFUNC f[8] = {
         GPU_NEVER, GPU_LESS, GPU_EQUAL, GPU_LEQUAL,
@@ -448,6 +488,7 @@ void pc_plat_set_alpha_test(int enable, int cmp, int ref) {
 
 void pc_plat_set_cull(int mode) {
     if (mode == s_st_cull) return;
+    pc_plat_draw_flush();
     s_st_cull = mode;
     GPU_CULLMODE c = GPU_CULL_NONE;
     if (mode == PC_CULL_FRONT)     c = GPU_CULL_FRONT_CCW;
@@ -470,6 +511,7 @@ void pc_plat_frame_begin(void) {
     s_st_cull = -1;
     s_st_at_en = -1; s_st_at_cmp = -1; s_st_at_ref = -1;
     s_st_bl_en = -1; s_st_bl_src = -1; s_st_bl_dst = -1;
+    s_batch_active = 0;
 
     uint64_t _t0 = pc_plat_ticks();
     C3D_FrameBegin(0);
@@ -486,6 +528,7 @@ void pc_plat_frame_begin(void) {
 }
 
 void pc_plat_frame_end(void) {
+    pc_plat_draw_flush();   /* emit the final pending batch before presenting */
     uint64_t _t0 = pc_plat_ticks();
     C3D_FrameEnd(0);
     g_perf_fe_ticks += pc_plat_ticks() - _t0;

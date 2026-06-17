@@ -122,6 +122,10 @@ void pc_plat_set_texmtx(const float texmtx_2x4[8]);
 void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
                         const float* mtx16, const void* tex, int combine);
 
+/* Emit any pending merged draw batch. Called automatically when render state
+ * changes and at frame end; geometry isn't guaranteed on screen until this. */
+void pc_plat_draw_flush(void);
+
 /* --- Textures (citro3d C3D_Tex) --- */
 /* Look up a cached texture by (key=source ptr, hash=content). NULL if absent. */
 void* pc_plat_tex_find(uint32_t key, uint32_t hash);

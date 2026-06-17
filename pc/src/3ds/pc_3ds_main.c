@@ -97,6 +97,10 @@ int pc_platform_poll_events(void) {
 int main(int argc, char** argv) {
     (void)argc; (void)argv;
 
+    /* New 3DS: run at 804 MHz + enable the L2 cache (no-op on Old 3DS).
+     * Without this the New 3DS runs at the Old 3DS 268 MHz clock (~3x slower). */
+    osSetSpeedupEnable(true);
+
     pc_plat_gfx_init();
     consoleInit(GFX_BOTTOM, NULL);
     setvbuf(stdout, NULL, _IONBF, 0);  /* unbuffered: every line shows immediately */
