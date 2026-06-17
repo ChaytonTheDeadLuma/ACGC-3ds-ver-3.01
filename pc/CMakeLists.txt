@@ -360,6 +360,7 @@ set(PC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_tex.c       # GX textures -> C3D_Tex
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_gx_stubs.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_pad.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_audio.c     # GC AI -> 3DS NDSP
 )
 else()
 set(PC_SOURCES

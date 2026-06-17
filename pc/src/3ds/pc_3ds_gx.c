@@ -94,13 +94,24 @@ static int s_bl_enable = 0;
 static int s_bl_src    = 1;  /* GX_BL_ONE  */
 static int s_bl_dst    = 0;  /* GX_BL_ZERO */
 
-/* TEV stage-0 colour combine inputs (GX_CC_* values). Default = GX_MODULATE. */
+/* Full GX TEV state, captured verbatim from the GXSetTev* calls and translated
+ * to PICA stages in pc_plat_set_tev(). Default stage 0 = GX_MODULATE. */
 #define CC_TEXC  8
 #define CC_RASC  10
 #define CC_ONE   12
 #define CC_KONST 14
 #define CC_ZERO  15
-static int s_tev0_a = CC_ZERO, s_tev0_b = CC_TEXC, s_tev0_c = CC_RASC, s_tev0_d = CC_ZERO;
+#define CA_TEXA  4
+#define CA_RASA  5
+#define CA_ZERO  7
+static PcTevState s_tev = {
+    .nstages = 1,
+    .stage = {
+        { .cin = {CC_ZERO, CC_TEXC, CC_RASC, CC_ZERO},
+          .ain = {CA_ZERO, CA_TEXA, CA_RASA, CA_ZERO},
+          .tex_map = 0, .kcsel = 12, .kasel = 28 },
+    },
+};
 
 /* --- TEV combine dump (diagnostic): record every unique combine AC uses to
  * sdmc:/tev.txt so the real mapping can be implemented from data, not guesses. */
@@ -134,27 +145,6 @@ static void tev_dump(void) {
     fclose(f);
 }
 
-/* Classify stage 0 (out = d + lerp(a,b,c)) into a PC_CB_* combine mode. */
-static int tev0_combine(void) {
-    int a = s_tev0_a, b = s_tev0_b, c = s_tev0_c, d = s_tev0_d;
-    /* out = d  (a,b,c all zero) */
-    if (a == CC_ZERO && b == CC_ZERO && c == CC_ZERO)
-        return (d == CC_RASC) ? PC_CB_REPLACE_COLOR : PC_CB_REPLACE_TEX;
-    /* out = a  (c,d zero) */
-    if (c == CC_ZERO && d == CC_ZERO) {
-        if (a == CC_RASC) return PC_CB_REPLACE_COLOR;
-        if (a == CC_TEXC) return PC_CB_REPLACE_TEX;
-    }
-    /* out = b*c  (a,d zero) */
-    if (a == CC_ZERO && d == CC_ZERO) {
-        int hasTex = (b == CC_TEXC || c == CC_TEXC);
-        int hasRas = (b == CC_RASC || c == CC_RASC);
-        if (hasTex && hasRas) return PC_CB_MODULATE;
-        if (hasTex)           return PC_CB_REPLACE_TEX;   /* tex * konst/one ~ tex */
-        if (hasRas)           return PC_CB_REPLACE_COLOR;
-    }
-    return PC_CB_MODULATE;  /* fallback */
-}
 
 /* Post-projection fixup applied in clip space:
  *  - rotate -90deg about Z for the 3DS top-screen framebuffer orientation
@@ -212,6 +202,13 @@ static void populate_gx_light(void);
 /* Defined in pc_3ds_platform.c (vertex ring overflow counter). */
 extern int g_perf_vring_overflow;
 
+/* Channel-0 (COLOR0A0) state needed at flush time to resolve TEV RASC.
+ * Defined here (above gx_flush) and updated by GXSetChanCtrl/GXSetChanMatColor.
+ * GX_SRC_REG == 0, GX_SRC_VTX == 1 (dolphin GXColorSrc). */
+static int   s_chan_enable[2]   = {0,0};
+static int   s_chan_mat_src[2]  = {0,0};
+static float s_mat_color[2][4]  = {{1,1,1,1},{1,1,1,1}};
+
 static void gx_flush(void) {
     int n = s_cap_n;
     s_in_begin = 0;
@@ -239,18 +236,31 @@ static void gx_flush(void) {
 
     /* Bind the texture for the texmap that TEV stage 0 samples (NULL = none). */
     const void* tex = pc_3ds_active_texture();
-    int combine = tev0_combine();
     extern int g_dbg_draw_tex, g_dbg_draw_notex;
     if (tex) g_dbg_draw_tex++; else g_dbg_draw_notex++;
+
+    /* Resolve the GC colour channel into the per-vertex RASC the TEV samples.
+     * The channel forwards the per-vertex GX_VA_CLR0 attribute only when
+     * mat_src == GX_SRC_VTX; emu64's lit world path uses mat_src == GX_SRC_REG
+     * (amb=REG, mat=REG), so RASC there is the material register colour and the
+     * per-vertex colours are unused. We bake the channel result into the vertex
+     * colour: REG -> material register, VTX -> keep vertex colour. (Directional
+     * diffuse for the lit term is deferred; the lit world is approximated at the
+     * material colour, i.e. clamp(ambient+lights) ~ 1.) */
+    if (s_chan_mat_src[0] == 0 /* GX_SRC_REG */) {
+        const float* mc = s_mat_color[0];
+        for (int i = 0; i < n; i++) {
+            s_cap[i].color[0] = mc[0]; s_cap[i].color[1] = mc[1];
+            s_cap[i].color[2] = mc[2]; s_cap[i].color[3] = mc[3];
+        }
+    }
 
     /* Upload the 2x4 texture matrix to the vertex shader uniform (GPU-side
      * transform) instead of transforming every vertex on CPU. */
     pc_plat_set_texmtx(s_texgen0_mtx == GX_TEXMTX0 ? s_texmtx : s_texmtx_identity);
 
-    /* Bridge GX lighting state to PICA hardware lighting unit (GPU-side,
-     * no per-vertex CPU work). */
-    populate_gx_light();
-    pc_plat_apply_gx_lights();
+    /* Translate the full GX TEV state to PICA fixed-function TEV stages. */
+    pc_plat_set_tev(&s_tev);
 
     if (s_prim == GX_QUADS) {
         int tn = 0;
@@ -262,13 +272,13 @@ static void gx_flush(void) {
             s_exp[tn++] = s_cap[q+2];
             s_exp[tn++] = s_cap[q+3];
         }
-        pc_plat_draw_verts(s_exp, tn, PC_PRIM_TRIANGLES, s_pv_cache, tex, combine);
+        pc_plat_draw_verts(s_exp, tn, PC_PRIM_TRIANGLES, s_pv_cache, tex);
     } else if (s_prim == GX_TRIANGLES) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIANGLES, s_pv_cache, tex, combine);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIANGLES, s_pv_cache, tex);
     } else if (s_prim == GX_TRIANGLESTRIP) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRISTRIP, s_pv_cache, tex, combine);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRISTRIP, s_pv_cache, tex);
     } else if (s_prim == GX_TRIANGLEFAN) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIFAN, s_pv_cache, tex, combine);
+        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIFAN, s_pv_cache, tex);
     }
     /* GX_LINES / GX_POINTS: not drawn during bring-up. */
     g_perf_verts_drawn += n;
@@ -438,14 +448,12 @@ void GXSetBlendMode(u32 type, u32 src_factor, u32 dst_factor, u32 op) {
 #define GX_AF_SPOT     2
 
 static int s_num_chans       = 0;
-static int s_chan_enable[2]  = {0,0};
+/* s_chan_enable, s_chan_mat_src, s_mat_color are declared above gx_flush. */
 static int s_chan_amb_src[2] = {0,0};
-static int s_chan_mat_src[2] = {0,0};
 static int s_chan_light_mask[2] = {0,0};
 static int s_chan_diff_fn[2] = {0,0};
 static int s_chan_attn_fn[2] = {0,0};
 static float s_amb_color[2][4] = {{0,0,0,0},{0,0,0,0}};
-static float s_mat_color[2][4] = {{1,1,1,1},{1,1,1,1}};
 
 typedef struct {
     float pos[3];
@@ -485,21 +493,70 @@ static void populate_gx_light(void) {
     }
 }
 
-/* --- TEV colour combine (stage 0 only) --- */
+/* --- TEV colour combine (full per-stage capture) --- */
 void GXSetTevColorIn(u32 stage, u32 a, u32 b, u32 c, u32 d) {
-    if (stage != 0) return;
-    s_tev0_a = (int)a; s_tev0_b = (int)b; s_tev0_c = (int)c; s_tev0_d = (int)d;
+    if (stage >= 8) return;
+    s_tev.stage[stage].cin[0] = (signed char)a; s_tev.stage[stage].cin[1] = (signed char)b;
+    s_tev.stage[stage].cin[2] = (signed char)c; s_tev.stage[stage].cin[3] = (signed char)d;
+}
+void GXSetTevAlphaIn(u32 stage, u32 a, u32 b, u32 c, u32 d) {
+    if (stage >= 8) return;
+    s_tev.stage[stage].ain[0] = (signed char)a; s_tev.stage[stage].ain[1] = (signed char)b;
+    s_tev.stage[stage].ain[2] = (signed char)c; s_tev.stage[stage].ain[3] = (signed char)d;
+}
+void GXSetTevColorOp(u32 stage, u32 op, u32 bias, u32 scale, u8 clamp, u32 out_reg) {
+    (void)clamp; (void)out_reg;
+    if (stage >= 8) return;
+    s_tev.stage[stage].cop = (signed char)op;     /* 0=ADD 1=SUB */
+    s_tev.stage[stage].cbias = (signed char)bias; /* 0=zero 1=+.5 2=-.5 */
+    s_tev.stage[stage].cscale = (signed char)scale;
+}
+void GXSetTevAlphaOp(u32 stage, u32 op, u32 bias, u32 scale, u8 clamp, u32 out_reg) {
+    (void)clamp; (void)out_reg;
+    if (stage >= 8) return;
+    s_tev.stage[stage].aop = (signed char)op;
+    s_tev.stage[stage].abias = (signed char)bias;
+    s_tev.stage[stage].ascale = (signed char)scale;
+}
+void GXSetNumTevStages(u8 n) { s_tev.nstages = (n < 1) ? 1 : (n > 8 ? 8 : n); }
+
+void GXSetTevKColorSel(u32 stage, u32 sel) { if (stage < 8) s_tev.stage[stage].kcsel = (signed char)sel; }
+void GXSetTevKAlphaSel(u32 stage, u32 sel) { if (stage < 8) s_tev.stage[stage].kasel = (signed char)sel; }
+
+static void unpack_rgba8(u32 c, float* f) {  /* 0xRRGGBBAA */
+    f[0]=((c>>24)&0xFF)/255.0f; f[1]=((c>>16)&0xFF)/255.0f;
+    f[2]=((c>> 8)&0xFF)/255.0f; f[3]=( c     &0xFF)/255.0f;
+}
+void GXSetTevKColor(u32 id, u32 color) { if (id < 4) unpack_rgba8(color, s_tev.kcolor[id]); }
+void GXSetTevColor(u32 id, u32 color)  { if (id < 4) unpack_rgba8(color, s_tev.creg[id]); }
+void GXSetTevColorS10(u32 id, s16 r, s16 g, s16 b, s16 a) {
+    if (id >= 4) return;
+    s_tev.creg[id][0]=r/255.0f; s_tev.creg[id][1]=g/255.0f;
+    s_tev.creg[id][2]=b/255.0f; s_tev.creg[id][3]=a/255.0f;
 }
 
-/* Presets expand to the same color-in inputs as the GameCube GXSetTevOp. */
+/* GXSetTevOrder: stage's texmap + colour channel. (texcoord/J2D handled in
+ * pc_3ds_tex.c; here we record which texmap each stage samples.) */
+void GXSetTevTexMap(u32 stage, int map) { if (stage < 8) s_tev.stage[stage].tex_map = (signed char)map; }
+
+/* Presets expand to the same color/alpha inputs as the GameCube GXSetTevOp. */
 void GXSetTevOp(u32 stage, u32 mode) {
-    if (stage != 0) return;
+    if (stage >= 8) return;
+    PcTevStage* s = &s_tev.stage[stage];
+    s->cop = 0; s->aop = 0; s->cbias = 0; s->abias = 0; s->cscale = 0; s->ascale = 0;
     switch (mode) {
-        case 0: /* GX_MODULATE */ s_tev0_a=CC_ZERO; s_tev0_b=CC_TEXC; s_tev0_c=CC_RASC; s_tev0_d=CC_ZERO; break;
-        case 3: /* GX_REPLACE  */ s_tev0_a=CC_ZERO; s_tev0_b=CC_ZERO; s_tev0_c=CC_ZERO; s_tev0_d=CC_TEXC; break;
-        case 4: /* GX_PASSCLR  */ s_tev0_a=CC_ZERO; s_tev0_b=CC_ZERO; s_tev0_c=CC_ZERO; s_tev0_d=CC_RASC; break;
-        default: /* DECAL/BLEND -> approximate as modulate */
-                                  s_tev0_a=CC_ZERO; s_tev0_b=CC_TEXC; s_tev0_c=CC_RASC; s_tev0_d=CC_ZERO; break;
+        case 0: /* GX_MODULATE */
+            s->cin[0]=CC_ZERO; s->cin[1]=CC_TEXC; s->cin[2]=CC_RASC; s->cin[3]=CC_ZERO;
+            s->ain[0]=CA_ZERO; s->ain[1]=CA_TEXA; s->ain[2]=CA_RASA; s->ain[3]=CA_ZERO; break;
+        case 3: /* GX_REPLACE  */
+            s->cin[0]=CC_ZERO; s->cin[1]=CC_ZERO; s->cin[2]=CC_ZERO; s->cin[3]=CC_TEXC;
+            s->ain[0]=CA_ZERO; s->ain[1]=CA_ZERO; s->ain[2]=CA_ZERO; s->ain[3]=CA_TEXA; break;
+        case 4: /* GX_PASSCLR  */
+            s->cin[0]=CC_ZERO; s->cin[1]=CC_ZERO; s->cin[2]=CC_ZERO; s->cin[3]=CC_RASC;
+            s->ain[0]=CA_ZERO; s->ain[1]=CA_ZERO; s->ain[2]=CA_ZERO; s->ain[3]=CA_RASA; break;
+        default: /* GX_DECAL/GX_BLEND -> approximate as modulate */
+            s->cin[0]=CC_ZERO; s->cin[1]=CC_TEXC; s->cin[2]=CC_RASC; s->cin[3]=CC_ZERO;
+            s->ain[0]=CA_ZERO; s->ain[1]=CA_TEXA; s->ain[2]=CA_RASA; s->ain[3]=CA_ZERO; break;
     }
 }
 
@@ -632,6 +689,10 @@ void VIWaitForRetrace(void) {
     s_retrace_count++;
     pc_frame_counter++;
 
+    /* Drive audio production/feed once per VI retrace (game-thread driven; the
+     * audio mqueues are no-op mutexes on 3DS so this stays single-threaded). */
+    pc_audio_tick();
+
     /* temporary: dump texture diagnostics once a second */
     if ((s_retrace_count % 30) == 0) {
         extern int g_dbg_load_ok, g_dbg_load_fail, g_dbg_load_skip,
@@ -653,13 +714,16 @@ void VIWaitForRetrace(void) {
         /* also write to SD so it can be read off-device for diagnosis */
         FILE* pf = fopen("sdmc:/perf.txt", "w");
         if (pf) {
+            extern float g_dbg_vcmin, g_dbg_vcmax; extern int g_dbg_vc_n;
             fprintf(pf, "draws=%d verts=%d ovf=%d | tex=%d notex=%d | "
                         "load ok=%d cache=%d fail=%d skip=%d unkfmt=%d | "
-                        "draw%%=%u flush%%=%u fb%%=%u fe%%=%u\n",
+                        "draw%%=%u flush%%=%u fb%%=%u fe%%=%u | "
+                        "vcol min=%.3f max=%.3f n=%d\n",
                     g_perf_draw_calls, g_perf_verts_drawn, g_perf_vring_overflow,
                     g_dbg_draw_tex, g_dbg_draw_notex,
                     g_dbg_load_ok, g_dbg_load_cached, g_dbg_load_fail, g_dbg_load_skip, g_dbg_load_unkfmt,
-                    pct_d, pct_fl, pct_fb, pct_fe);
+                    pct_d, pct_fl, pct_fb, pct_fe,
+                    g_dbg_vcmin, g_dbg_vcmax, g_dbg_vc_n);
             fclose(pf);
         }
         g_perf_flush_ticks = g_perf_draw_ticks = 0;

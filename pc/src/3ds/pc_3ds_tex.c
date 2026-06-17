@@ -346,12 +346,16 @@ void GXLoadTexObj(void* obj, u32 id) {
 
 void GXInvalidateTexAll(void) { /* no TMEM to flush; cache keys on ptr+hash */ }
 
-/* Minimal TEV order: record which texmap stage 0 samples (or none), so the draw
- * binds the right per-texmap texture. Full multi-stage TEV mapping comes later. */
+/* TEV order: which texmap + colour channel each stage uses. Stage 0's map drives
+ * the active-texture binding; every stage's map is recorded into the TEV state
+ * (via GXSetTevTexMap in pc_3ds_gx.c) for the full TEV translation. */
+extern void GXSetTevTexMap(u32 stage, int map);
 void GXSetTevOrder(u32 stage, u32 coord, u32 map, u32 color) {
     (void)coord; (void)color;
+    int textured = (map != GX_TEXMAP_NULL && map < 8);
     if (stage == 0) {
         s_stage0_map      = (int)map;
-        s_stage0_textured = (map != GX_TEXMAP_NULL && map < 8);
+        s_stage0_textured = textured;
     }
+    GXSetTevTexMap(stage, textured ? (int)map : -1);
 }

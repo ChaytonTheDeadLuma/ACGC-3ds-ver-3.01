@@ -37,6 +37,9 @@ void pc_plat_gfx_shutdown(void);
 void pc_plat_frame_begin(void);    /* begin frame, bind+clear top target, reset vtx ring */
 void pc_plat_frame_end(void);      /* present (syncs to vblank) */
 void pc_plat_wait_vblank(void);    /* block until next vblank (60 Hz retrace) */
+
+/* --- Audio (GC AI -> NDSP) --- drive production once per game frame. */
+void pc_audio_tick(void);
 void pc_plat_set_clear_color(uint32_t rgba);
 void pc_plat_draw_test(void);      /* hardcoded test triangle (bring-up) */
 
@@ -96,6 +99,41 @@ enum {
     PC_CB_REPLACE_COLOR,  /* vertex colour only (untextured)    */
 };
 
+/* --- Full GX TEV state (captured from GXSetTev* in pc_3ds_gx.c, translated to
+ * PICA fixed-function TEV stages in pc_3ds_platform.c) ---------------------
+ *
+ * The GameCube TEV stage formula is
+ *   out = clamp?( (d  [+/-]  lerp(a, b, c)) * scale + bias )
+ * with a,b,c,d each one of GX_CC_* (colour) / GX_CA_* (alpha) sources.  PICA's
+ * fixed-function TEV is the same kind of unit (Replace/Modulate/Add/Interpolate/
+ * Subtract/Multiply-Add, per-stage scale, one CONSTANT + PREVIOUS + buffer), so
+ * each GC stage maps to one or two PICA stages.  We capture the raw GC inputs
+ * verbatim and translate; no heuristic "combine mode" classification. */
+typedef struct {
+    signed char cin[4];    /* colour a,b,c,d : GX_CC_* */
+    signed char ain[4];    /* alpha  a,b,c,d : GX_CA_* */
+    signed char cop;       /* colour op: 0=GX_TEV_ADD, 1=GX_TEV_SUB */
+    signed char aop;       /* alpha  op */
+    signed char cscale;    /* colour scale: 0=1x,1=2x,2=4x,3=0.5x (GX_CS_*) */
+    signed char ascale;    /* alpha  scale */
+    signed char cbias;     /* colour bias: 0=zero,1=+0.5,2=-0.5 (GX_TB_*) */
+    signed char abias;     /* alpha  bias */
+    signed char tex_map;   /* GX_TEXMAP0.. , or -1 = no texture this stage */
+    signed char kcsel;     /* GX konst colour selection (GX_TEV_KCSEL_*) */
+    signed char kasel;     /* GX konst alpha selection */
+} PcTevStage;
+
+typedef struct {
+    int        nstages;        /* GXSetNumTevStages */
+    PcTevStage stage[8];       /* PICA caps the usable count after splitting */
+    float      kcolor[4][4];   /* GXSetTevKColor 0..3 (rgba 0..1) */
+    float      creg[4][4];     /* TEV regs: prev,c0,c1,c2 (GXSetTevColor) */
+} PcTevState;
+
+/* Translate the captured GX TEV state to the PICA TEV stages for upcoming draws.
+ * Called from gx_flush before pc_plat_draw_verts; only re-emits on change. */
+void pc_plat_set_tev(const PcTevState* tev);
+
 /* Configure PICA hardware lighting from the current GX lighting state
  * (reads the g_gx_light global populated by pc_3ds_gx.c). */
 void pc_plat_apply_gx_lights(void);
@@ -121,7 +159,7 @@ void pc_plat_set_texmtx(const float texmtx_2x4[8]);
  * from pc_plat_tex_* (NULL = untextured, vertex colour only). Must be called
  * between pc_plat_frame_begin/end. Verts are copied into a per-frame ring. */
 void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
-                        const float* mtx16, const void* tex, int combine);
+                        const float* mtx16, const void* tex);
 
 /* Emit any pending merged draw batch. Called automatically when render state
  * changes and at frame end; geometry isn't guaranteed on screen until this. */

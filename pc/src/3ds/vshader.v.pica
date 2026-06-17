@@ -38,8 +38,10 @@
     dp4 outpos.z, projView[2], r0
     dp4 outpos.w, projView[3], r0
 
-    ; Pass original vertex colour through — the lighting unit will
-    ; multiply it with the computed lighting result (scene_ambient * mat_ambient + lights).
+    ; Pass the vertex colour straight through to the rasterized primary colour.
+    ; Fragment lighting is disabled, so the TEV samples this via GPU_PRIMARY_COLOR
+    ; (NOT GPU_FRAGMENT_PRIMARY_COLOR, which is the fragment-lighting output and
+    ; reads as black when the lighting unit is off).
     mov outclr, inclr
 
     ; texcoord = texmtx * (s, t, 0, 1), then uvscale for NPOT padding

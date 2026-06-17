@@ -14,10 +14,6 @@ extern int      g_perf_draw_calls;
 /* GX lighting state (populated by pc_3ds_gx.c, consumed by pc_plat_apply_gx_lights). */
 GxLightState g_gx_light = {0};
 
-/* PICA hardware lighting environment + lights. */
-static C3D_LightEnv s_lightEnv;
-static C3D_Light    s_lights[8];
-
 /* --- Timing --- */
 uint64_t pc_plat_ticks(void)     { return svcGetSystemTick(); }
 uint64_t pc_plat_tick_freq(void) { return SYSCLOCK_ARM11; }   /* ~268 MHz, fixed */
@@ -80,63 +76,16 @@ void pc_plat_set_texmtx(const float m[8]) {
 /* Apply the GX lighting state snapshot (g_gx_light) to the PICA hardware
  * lighting unit.  Called from gx_flush before each draw. */
 void pc_plat_apply_gx_lights(void) {
-    GxLightState* gl = &g_gx_light;
-
-    /* Dirty-track: lighting state persists in C3D across draws/frames, so only
-     * reconfigure (and break the draw batch) when it actually changes. */
-    static GxLightState s_applied;
-    static int s_applied_valid = 0;
-    if (s_applied_valid && memcmp(&s_applied, gl, sizeof(GxLightState)) == 0)
-        return;
-    pc_plat_draw_flush();
-    s_applied = *gl;
-    s_applied_valid = 1;
-
-    if (!gl->enabled || gl->num_chans == 0) {
-        for (int i = 0; i < 8; i++)
-            C3D_LightEnable(&s_lights[i], false);
-        return;
-    }
-
-    /* Scene ambient = GX channel ambient colour register */
-    C3D_LightEnvAmbient(&s_lightEnv, gl->amb_color[0], gl->amb_color[1], gl->amb_color[2]);
-
-    /* Material: when mat_src=REG (0), set diffuse from the register mat_color.
-     * When mat_src=VTX (1), use identity diffuse so the vertex shader's colour
-     * output (outclr = vertex attribute colour) acts as the material modulator. */
-    C3D_Material mtl;
-    memset(&mtl, 0, sizeof(mtl));
-    mtl.ambient[0] = mtl.ambient[1] = mtl.ambient[2] = 1.0f;
-    if (gl->mat_src == 0) {
-        mtl.diffuse[0] = gl->mat_color[0];
-        mtl.diffuse[1] = gl->mat_color[1];
-        mtl.diffuse[2] = gl->mat_color[2];
-    } else {
-        mtl.diffuse[0] = mtl.diffuse[1] = mtl.diffuse[2] = 1.0f;
-    }
-    C3D_LightEnvMaterial(&s_lightEnv, &mtl);
-
-    /* Configure each light.  attn_fn==2 → positional, else directional. */
-    int active = gl->light_mask;
-    for (int i = 0; i < 8; i++) {
-        if (!(active & (1 << i))) {
-            C3D_LightEnable(&s_lights[i], false);
-            continue;
-        }
-        C3D_LightEnable(&s_lights[i], true);
-        C3D_LightAmbient(&s_lights[i], 0, 0, 0);
-        C3D_LightDiffuse(&s_lights[i], gl->light_col[i][0], gl->light_col[i][1], gl->light_col[i][2]);
-        C3D_LightSpecular0(&s_lights[i], 0, 0, 0);
-        C3D_LightSpecular1(&s_lights[i], 0, 0, 0);
-
-        C3D_FVec pos;
-        if (gl->attn_fn == 2) {
-            pos = FVec4_New(gl->light_pos[i][0], gl->light_pos[i][1], gl->light_pos[i][2], 1.0f);
-        } else {
-            pos = FVec4_New(gl->light_dir[i][0], gl->light_dir[i][1], gl->light_dir[i][2], 0.0f);
-        }
-        C3D_LightPosition(&s_lights[i], &pos);
-    }
+    /* No-op: PICA fixed-function lighting is intentionally left unbound (see
+     * the C3D_LightEnvBind(NULL) in init). The GameCube channel colour is
+     * matC * clamp(ambient + Σlights) with matC = the per-vertex colour, which
+     * the fixed-function unit cannot reproduce (it can't take the vertex colour
+     * as its material). Animal Crossing's emu64 path bakes its shading into the
+     * vertex colours with an effectively pass-through channel (white ambient),
+     * so feeding the vertex colour straight to the TEV as the primary colour is
+     * the correct result — and avoids the all-black collapse that hardware
+     * lighting produced. (If true dynamic lighting is needed later it must be
+     * computed per-vertex in vshader.v.pica, the way the desktop shader does.) */
 }
 
 /* Per-frame streaming vertex ring for captured GX geometry. citro3d defers
@@ -148,11 +97,15 @@ static PlatVtx* s_vring = NULL;
 static int      s_vring_used = 0;
 int g_perf_vring_overflow = 0;
 
+/* TEMP: vertex-colour range diagnostic (reset per frame in frame_begin). */
+float g_dbg_vcmin = 1.0f, g_dbg_vcmax = 0.0f; int g_dbg_vc_n = 0;
+
 /* Per-draw state cache — only re-emit GPU commands when state actually changes,
  * to keep libctru's command buffer from overflowing on draw-heavy scenes.
  * Reset each frame_begin since citro3d state is re-established per frame. */
 static const void* s_st_tex      = NULL;
-static int         s_st_combine  = -1;
+static unsigned    s_st_tev_hash = 0;     /* last-applied TEV-state hash (0 = none) */
+static C3D_Tex     s_white_tex;           /* 1x1 white fallback for untextured draws */
 static int         s_st_dep_en = -1, s_st_dep_cmp = -1, s_st_dep_wr = -1;
 static int         s_st_cull   = -1;
 static int         s_st_at_en = -1, s_st_at_cmp = -1, s_st_at_ref = -1;
@@ -205,32 +158,26 @@ void pc_plat_gfx_init(void) {
     AttrInfo_AddLoader(attr, 1, GPU_FLOAT, 4);
     AttrInfo_AddLoader(attr, 2, GPU_FLOAT, 2);
 
-    /* TEV stage 0: use the fragment primary color (which is the lit vertex
-     * color from the PICA hardware lighting unit when enabled, or just the
-     * shader output color when lighting is disabled). */
+    /* Default TEV: pass the rasterized vertex colour through. Per-draw, the real
+     * TEV stages are configured by pc_plat_set_tev() from the captured GX state. */
     C3D_TexEnv* env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
-    C3D_TexEnvSrc(env, C3D_Both, GPU_FRAGMENT_PRIMARY_COLOR, 0, 0);
+    C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
     C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
 
-    /* Initialise PICA hardware lighting environment (disabled by default —
-     * lights are configured and enabled in pc_plat_apply_gx_lights).
-     * Configure the normal source permutation: vertex cache slot 1 (the second
-     * attribute loaded by AttrInfo_AddLoader, which is register v3 = normal). */
-    C3D_LightEnvInit(&s_lightEnv);
-    s_lightEnv.flags |= C3DF_LightEnv_Dirty;
-    s_lightEnv.conf.permutation = GPU_LIGHTPERM(0, 1) | GPU_LIGHTPERM(1, 2);
-    C3D_LightEnvBind(&s_lightEnv);
+    /* 1x1 white fallback texture: bound for untextured draws so a TEV stage that
+     * samples GPU_TEXTURE0 reads white (texture*ras == ras). */
+    C3D_TexInit(&s_white_tex, 8, 8, GPU_RGBA8);
     {
-        C3D_Material mtl;
-        memset(&mtl, 0, sizeof(mtl));
-        mtl.ambient[0] = mtl.ambient[1] = mtl.ambient[2] = 1.0f;
-        mtl.diffuse[0] = mtl.diffuse[1] = mtl.diffuse[2] = 1.0f;
-        C3D_LightEnvMaterial(&s_lightEnv, &mtl);
+        u32* px = (u32*)s_white_tex.data;
+        if (px) for (int i = 0; i < 8*8; i++) px[i] = 0xFFFFFFFF;
     }
-    C3D_LightEnvAmbient(&s_lightEnv, 0.0f, 0.0f, 0.0f);
-    for (int i = 0; i < 8; i++)
-        C3D_LightInit(&s_lights[i], &s_lightEnv);
+    C3D_TexSetFilter(&s_white_tex, GPU_NEAREST, GPU_NEAREST);
+
+    /* No PICA hardware-lighting unit: the GC colour channel (matC * clamp(amb +
+     * lights)) is resolved per-vertex on the CPU in pc_3ds_gx.c and arrives as
+     * the vertex colour, which the shader passes to GPU_PRIMARY_COLOR. */
+    C3D_LightEnvBind(NULL);
 
     /* Bring-up: no culling, no depth test — render whatever we submit. */
     C3D_CullFace(GPU_CULL_NONE);
@@ -273,18 +220,177 @@ void pc_plat_draw_test(void) {
     C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
 }
 
+/* ================= GX TEV -> PICA TEV translation ====================== */
+/* The GameCube TEV stage is  out = (d [+/-] lerp(a,b,c)) * scale  with each of
+ * a,b,c,d a GX_CC or GX_CA source. PICA's fixed-function TEV is the same kind
+ * of unit, so we reduce each GC stage to one PICA combine func + args. */
+
+#define GXZ_C 15   /* GX_CC_ZERO */
+#define GXO_C 12   /* GX_CC_ONE  */
+#define GXZ_A 7    /* GX_CA_ZERO */
+
+/* Resolve a GX konst selection (GX_TEV_KCSEL_*) to an RGBA constant. */
+static void konst_rgba(const PcTevState* t, int sel, float out[4]) {
+    if (sel >= 12 && sel <= 15) { memcpy(out, t->kcolor[sel-12], sizeof(float)*4); return; }
+    if (sel >= 0 && sel <= 7)   { float v = (8 - sel) / 8.0f; out[0]=out[1]=out[2]=out[3]=v; return; }
+    out[0]=out[1]=out[2]=out[3]=1.0f;  /* alpha-channel konst sels: approximate white */
+}
+
+/* Map a GX colour source -> (PICA src, RGB operand). Returns 1 and fills cval if
+ * the source needs the stage CONSTANT colour. */
+static int csrc(int s, const PcTevState* t, int kcsel, int* src, int* op, float cval[4]) {
+    *op = GPU_TEVOP_RGB_SRC_COLOR;
+    switch (s) {
+        case 0:  *src = GPU_PREVIOUS; return 0;                                   /* CPREV */
+        case 1:  *src = GPU_PREVIOUS; *op = GPU_TEVOP_RGB_SRC_ALPHA; return 0;    /* APREV */
+        case 2:  *src = GPU_CONSTANT; memcpy(cval,t->creg[1],16); return 1;       /* C0 */
+        case 4:  *src = GPU_CONSTANT; memcpy(cval,t->creg[2],16); return 1;       /* C1 */
+        case 6:  *src = GPU_CONSTANT; memcpy(cval,t->creg[3],16); return 1;       /* C2 */
+        case 3:  *src = GPU_CONSTANT; *op = GPU_TEVOP_RGB_SRC_ALPHA; memcpy(cval,t->creg[1],16); return 1; /* A0 */
+        case 5:  *src = GPU_CONSTANT; *op = GPU_TEVOP_RGB_SRC_ALPHA; memcpy(cval,t->creg[2],16); return 1; /* A1 */
+        case 7:  *src = GPU_CONSTANT; *op = GPU_TEVOP_RGB_SRC_ALPHA; memcpy(cval,t->creg[3],16); return 1; /* A2 */
+        case 8:  *src = GPU_TEXTURE0; return 0;                                   /* TEXC */
+        case 9:  *src = GPU_TEXTURE0; *op = GPU_TEVOP_RGB_SRC_ALPHA; return 0;    /* TEXA */
+        case 10: *src = GPU_PRIMARY_COLOR; return 0;                              /* RASC */
+        case 11: *src = GPU_PRIMARY_COLOR; *op = GPU_TEVOP_RGB_SRC_ALPHA; return 0;/* RASA */
+        case 13: *src = GPU_CONSTANT; cval[0]=cval[1]=cval[2]=cval[3]=0.5f; return 1; /* HALF */
+        case 14: *src = GPU_CONSTANT; konst_rgba(t,kcsel,cval); return 1;         /* KONST */
+        case 12: default: *src = GPU_CONSTANT; cval[0]=cval[1]=cval[2]=cval[3]=1.0f; return 1; /* ONE */
+    }
+}
+
+/* Map a GX alpha source -> (PICA src, alpha operand). */
+static int asrc(int s, const PcTevState* t, int kasel, int* src, int* op, float cval[4]) {
+    *op = GPU_TEVOP_A_SRC_ALPHA;
+    switch (s) {
+        case 0:  *src = GPU_PREVIOUS; return 0;                              /* APREV */
+        case 1:  *src = GPU_CONSTANT; memcpy(cval,t->creg[1],16); return 1;  /* A0 */
+        case 2:  *src = GPU_CONSTANT; memcpy(cval,t->creg[2],16); return 1;  /* A1 */
+        case 3:  *src = GPU_CONSTANT; memcpy(cval,t->creg[3],16); return 1;  /* A2 */
+        case 4:  *src = GPU_TEXTURE0; return 0;                              /* TEXA */
+        case 5:  *src = GPU_PRIMARY_COLOR; return 0;                         /* RASA */
+        case 6:  *src = GPU_CONSTANT; konst_rgba(t,kasel,cval); return 1;    /* KONST */
+        case 7:  default: *src = GPU_CONSTANT; cval[0]=cval[1]=cval[2]=cval[3]=0.0f; return 1; /* ZERO */
+    }
+}
+
+/* Reduce GC stage colour (a,b,c,d, op) to a PICA combine func + up to 3 srcs.
+ * Fills src[3]/op[3]; returns the GPU_COMBINEFUNC. ZERO inputs select the form.
+ * 'need_const'/'cval' carry the (single) per-stage CONSTANT if any arg uses it. */
+static int reduce_color(const PcTevState* t, const PcTevStage* st,
+                        int src[3], int op[3], int* need_const, float cval[4]) {
+    int a=st->cin[0], b=st->cin[1], c=st->cin[2], d=st->cin[3];
+    int za=(a==GXZ_C), zb=(b==GXZ_C), zc=(c==GXZ_C), zd=(d==GXZ_C), c1=(c==GXO_C);
+    int kc = st->kcsel;
+    *need_const = 0;
+    float cv[4];
+    #define EMIT(slot, s) do{ int sc,o2; if(csrc((s),t,kc,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=o2; }while(0)
+    #define EMIT_INV(slot, s) do{ int sc,o2; if(csrc((s),t,kc,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=GPU_TEVOP_RGB_ONE_MINUS_SRC_COLOR; }while(0)
+    src[0]=src[1]=src[2]=GPU_PREVIOUS; op[0]=op[1]=op[2]=GPU_TEVOP_RGB_SRC_COLOR;
+
+    if (za && zb && zc) { EMIT(0,d); return GPU_REPLACE; }          /* out = d */
+    if (zd) {
+        if (zc)      { EMIT(0,a); return GPU_REPLACE; }             /* lerp(a,b,0)=a */
+        if (c1)      { EMIT(0,b); return GPU_REPLACE; }             /* lerp(a,b,1)=b */
+        if (za)      { EMIT(0,b); EMIT(1,c); return GPU_MODULATE; } /* b*c */
+        if (zb)      { EMIT(0,a); EMIT_INV(1,c); return GPU_MODULATE; } /* a*(1-c) */
+        EMIT(0,b); EMIT(1,a); EMIT(2,c); return GPU_INTERPOLATE;    /* lerp(a,b,c) */
+    }
+    /* d != 0 */
+    if (za && zb) { EMIT(0,d); return GPU_REPLACE; }
+    if (za)      { EMIT(0,b); EMIT(1,c); EMIT(2,d);                 /* d + b*c */
+                   return (st->cop==1) ? GPU_MODULATE : GPU_MULTIPLY_ADD; }
+    if (zb)      { EMIT(0,a); EMIT_INV(1,c); EMIT(2,d);             /* d + a*(1-c) */
+                   return (st->cop==1) ? GPU_MODULATE : GPU_MULTIPLY_ADD; }
+    if (zc)      { if (st->cop==1){ EMIT(0,d); EMIT(1,a); return GPU_SUBTRACT; }
+                   EMIT(0,a); EMIT(1,d); return GPU_ADD; }          /* d + a */
+    if (c1)      { if (st->cop==1){ EMIT(0,d); EMIT(1,b); return GPU_SUBTRACT; }
+                   EMIT(0,b); EMIT(1,d); return GPU_ADD; }          /* d + b */
+    EMIT(0,b); EMIT(1,a); EMIT(2,c); return GPU_INTERPOLATE;        /* approx: drop d */
+    #undef EMIT
+    #undef EMIT_INV
+}
+
+/* Reduce GC stage alpha. Mirrors reduce_color with alpha sources. */
+static int reduce_alpha(const PcTevState* t, const PcTevStage* st,
+                        int src[3], int op[3], int* need_const, float cval[4]) {
+    int a=st->ain[0], b=st->ain[1], c=st->ain[2], d=st->ain[3];
+    int za=(a==GXZ_A), zb=(b==GXZ_A), zc=(c==GXZ_A), zd=(d==GXZ_A);
+    int ka = st->kasel;
+    *need_const = 0;
+    float cv[4];
+    #define EMITA(slot, s) do{ int sc,o2; if(asrc((s),t,ka,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=o2; }while(0)
+    src[0]=src[1]=src[2]=GPU_PREVIOUS; op[0]=op[1]=op[2]=GPU_TEVOP_A_SRC_ALPHA;
+
+    if (za && zb && zc) { EMITA(0,d); return GPU_REPLACE; }
+    if (zd) {
+        if (zc) { EMITA(0,a); return GPU_REPLACE; }
+        if (za) { EMITA(0,b); EMITA(1,c); return GPU_MODULATE; }
+        EMITA(0,b); EMITA(1,a); EMITA(2,c); return GPU_INTERPOLATE;
+    }
+    if (za && zb) { EMITA(0,d); return GPU_REPLACE; }
+    if (za) { EMITA(0,b); EMITA(1,c); EMITA(2,d); return (st->aop==1)?GPU_MODULATE:GPU_MULTIPLY_ADD; }
+    if (zc) { if(st->aop==1){EMITA(0,d);EMITA(1,a);return GPU_SUBTRACT;} EMITA(0,a);EMITA(1,d);return GPU_ADD; }
+    EMITA(0,b); EMITA(1,a); EMITA(2,c); return GPU_INTERPOLATE;
+    #undef EMITA
+}
+
+static u32 pack_rgba(const float c[4]) {
+    int r=(int)(c[0]*255+0.5f), g=(int)(c[1]*255+0.5f), b=(int)(c[2]*255+0.5f), a=(int)(c[3]*255+0.5f);
+    if(r<0)r=0;if(r>255)r=255;if(g<0)g=0;if(g>255)g=255;if(b<0)b=0;if(b>255)b=255;if(a<0)a=0;if(a>255)a=255;
+    return (u32)r | ((u32)g<<8) | ((u32)b<<16) | ((u32)a<<24);
+}
+
+static const GPU_TEVSCALE k_scale[4] = { GPU_TEVSCALE_1, GPU_TEVSCALE_2, GPU_TEVSCALE_4, GPU_TEVSCALE_1 };
+
+void pc_plat_set_tev(const PcTevState* tev) {
+    /* Hash the relevant state so we only re-emit on change. */
+    unsigned h = 2166136261u;
+    const unsigned char* p = (const unsigned char*)tev;
+    for (size_t i = 0; i < sizeof(*tev); i++) { h ^= p[i]; h *= 16777619u; }
+    if (h == 0) h = 1;
+    if (h == s_st_tev_hash) return;
+    pc_plat_draw_flush();
+    s_st_tev_hash = h;
+
+    int nst = tev->nstages; if (nst < 1) nst = 1; if (nst > 6) nst = 6;
+    for (int i = 0; i < 6; i++) {
+        C3D_TexEnv* env = C3D_GetTexEnv(i);
+        C3D_TexEnvInit(env);
+        if (i >= nst) {
+            /* Unused stage: pass the previous result through unchanged. */
+            C3D_TexEnvSrc(env, C3D_Both, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+            C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+            continue;
+        }
+        const PcTevStage* st = &tev->stage[i];
+        int csr[3], cop[3], asr[3], aop[3], cneed=0, aneed=0;
+        float ccol[4]={1,1,1,1}, acol[4]={0,0,0,0};
+        int cfunc = reduce_color(tev, st, csr, cop, &cneed, ccol);
+        int afunc = reduce_alpha(tev, st, asr, aop, &aneed, acol);
+        C3D_TexEnvSrc(env, C3D_RGB,   csr[0], csr[1], csr[2]);
+        C3D_TexEnvOpRgb(env, cop[0], cop[1], cop[2]);
+        C3D_TexEnvFunc(env, C3D_RGB,   (GPU_COMBINEFUNC)cfunc);
+        C3D_TexEnvSrc(env, C3D_Alpha, asr[0], asr[1], asr[2]);
+        C3D_TexEnvOpAlpha(env, aop[0], aop[1], aop[2]);
+        C3D_TexEnvFunc(env, C3D_Alpha, (GPU_COMBINEFUNC)afunc);
+        C3D_TexEnvScale(env, C3D_RGB,   k_scale[st->cscale & 3]);
+        C3D_TexEnvScale(env, C3D_Alpha, k_scale[st->ascale & 3]);
+        /* One CONSTANT per stage: colour's wins, else alpha's. */
+        if (cneed)      C3D_TexEnvColor(env, pack_rgba(ccol));
+        else if (aneed) C3D_TexEnvColor(env, pack_rgba(acol));
+    }
+}
+
 /* Draw captured GX geometry. 'm' is a row-major 4x4: clip = m * vec4(pos,1).
  * 'tex' (a C3D_Tex* handle) selects modulate(tex0 * vertex colour); NULL keeps
  * vertex colour only. Copies verts into the per-frame ring (bump-allocated) so
  * each draw keeps its own data alive until C3D_FrameEnd. */
 void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
-                        const float* m, const void* tex, int combine) {
+                        const float* m, const void* tex) {
     if (count <= 0 || !s_vring) return;
     uint64_t _t0 = pc_plat_ticks();
     if (s_vring_used + count > VTX_RING_CAP) { g_perf_vring_overflow += count; return; }
-
-    /* No texture bound -> fall back to vertex colour regardless of the combine. */
-    if (!tex && combine != PC_CB_REPLACE_COLOR) combine = PC_CB_REPLACE_COLOR;
 
     /* Append into the single per-frame buffer; draw via 'first' offset so the
      * BufInfo never has to be re-bound per draw (it's set once in frame_begin). */
@@ -299,9 +405,13 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
     mtx.r[1] = FVec4_New(m[4],  m[5],  m[6],  m[7]);
     mtx.r[2] = FVec4_New(m[8],  m[9],  m[10], m[11]);
     mtx.r[3] = FVec4_New(m[12], m[13], m[14], m[15]);
-    int mtx_change     = s_st_projView_dirty || memcmp(&s_st_projView_mtx, &mtx, sizeof(mtx)) != 0;
-    int combine_change = (combine != s_st_combine);
-    int tex_change     = (tex && tex != s_st_tex);
+    int mtx_change = s_st_projView_dirty || memcmp(&s_st_projView_mtx, &mtx, sizeof(mtx)) != 0;
+
+    /* Untextured draws bind a 1x1 white texture so any TEV stage sampling
+     * GPU_TEXTURE0 reads white (tex*ras == ras); textured draws bind the real
+     * texture. The TEV combiner itself is configured by pc_plat_set_tev. */
+    const void* eff_tex = tex ? tex : NULL;
+    int tex_change = (eff_tex != s_st_tex);
 
     GPU_Primitive_t gp = GPU_TRIANGLES;
     if (prim == PC_PRIM_TRISTRIP)     gp = GPU_TRIANGLE_STRIP;
@@ -309,32 +419,22 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
 
     /* Any GPU state change flushes the pending batch first (so it draws with the
      * prior state), then applies the change. */
-    if (mtx_change || combine_change || tex_change) {
+    if (mtx_change || tex_change) {
         pc_plat_draw_flush();
         if (mtx_change) {
             s_st_projView_mtx = mtx; s_st_projView_dirty = 0;
             C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &mtx);
         }
-        if (combine_change) {
-            C3D_TexEnv* env = C3D_GetTexEnv(0);
-            C3D_TexEnvInit(env);
-            if (combine == PC_CB_REPLACE_TEX) {
-                C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
-                C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-            } else if (combine == PC_CB_REPLACE_COLOR) {
-                C3D_TexEnvSrc(env, C3D_Both, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR);
-                C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-            } else { /* PC_CB_MODULATE */
-                C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_FRAGMENT_PRIMARY_COLOR, GPU_FRAGMENT_PRIMARY_COLOR);
-                C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-            }
-            s_st_combine = combine;
-        }
         if (tex_change) {
-            const PcTexEntry* e = (const PcTexEntry*)tex;
-            C3D_TexBind(0, (C3D_Tex*)&e->tex);
-            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale, e->uvs, e->uvt, 1.0f, 1.0f);
-            s_st_tex = tex;
+            if (eff_tex) {
+                const PcTexEntry* e = (const PcTexEntry*)eff_tex;
+                C3D_TexBind(0, (C3D_Tex*)&e->tex);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale, e->uvs, e->uvt, 1.0f, 1.0f);
+            } else {
+                C3D_TexBind(0, &s_white_tex);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale, 1.0f, 1.0f, 1.0f, 1.0f);
+            }
+            s_st_tex = eff_tex;
         }
     }
 
@@ -501,12 +601,13 @@ void pc_plat_set_clear_color(uint32_t rgba) { s_clear = rgba; }
 void pc_plat_frame_begin(void) {
     s_vring_used = 0;
     g_perf_vring_overflow = 0;
+    g_dbg_vcmin = 1.0f; g_dbg_vcmax = 0.0f; g_dbg_vc_n = 0;
 
     /* Invalidate the per-draw state cache: citro3d state is re-established each
      * frame, so the first draw must re-emit TEV/depth/cull/texture. */
     s_st_texmtx_dirty = 1;
     s_st_projView_dirty = 1;
-    s_st_tex = NULL; s_st_combine = -1;
+    s_st_tex = NULL; s_st_tev_hash = 0;
     s_st_dep_en = -1; s_st_dep_cmp = -1; s_st_dep_wr = -1;
     s_st_cull = -1;
     s_st_at_en = -1; s_st_at_cmp = -1; s_st_at_ref = -1;
