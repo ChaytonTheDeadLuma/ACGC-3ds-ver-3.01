@@ -611,22 +611,16 @@ void GXSetCopyClear(GXColor clear_clr, u32 clear_z) {
 void VIWaitForRetrace(void) {
     commit_and_flush();              /* draw any batch left open without GXEnd */
 
+    /* Each VIWaitForRetrace must wait exactly one VI retrace (one vblank) to
+     * match the GameCube. A present (C3D_FrameEnd) already syncs to vblank;
+     * a redundant retrace (nothing drawn) waits explicitly. AC calls this twice
+     * per frame -> 2 vblanks -> 30 fps. Without the second wait the loop ran at
+     * 60 fps (2x game speed). */
     if (s_frame_open) {
-        pc_plat_frame_end();         /* present what was drawn */
+        pc_plat_frame_end();         /* present what was drawn (syncs to vblank) */
         s_frame_open = 0;
-
-        /* Frame pacing: delay to match g_pc_fps_target.  Logic-only ticks
-         * (frameskip) have s_frame_open==false so they skip the wait, letting
-         * them batch back-to-back inside a single visual frame period. */
-        if (g_pc_fps_target > 0) {
-            static uint64_t last_present = 0;
-            uint64_t now    = pc_plat_ticks();
-            uint64_t step   = pc_plat_tick_freq() / (uint64_t)g_pc_fps_target;
-            if (last_present && (now - last_present) < step)
-                pc_plat_sleep_ms((int)((step - (now - last_present)) * 1000ULL
-                                       / pc_plat_tick_freq()));
-            last_present = pc_plat_ticks();
-        }
+    } else {
+        pc_plat_wait_vblank();
     }
 
     if (!pc_platform_poll_events()) {
@@ -656,6 +650,18 @@ void VIWaitForRetrace(void) {
                g_perf_verts_drawn, g_perf_vring_overflow,
                g_dbg_draw_tex, g_dbg_draw_notex, g_dbg_load_ok, g_dbg_load_cached,
                g_dbg_load_fail, g_dbg_load_skip);
+        /* also write to SD so it can be read off-device for diagnosis */
+        FILE* pf = fopen("sdmc:/perf.txt", "w");
+        if (pf) {
+            fprintf(pf, "draws=%d verts=%d ovf=%d | tex=%d notex=%d | "
+                        "load ok=%d cache=%d fail=%d skip=%d unkfmt=%d | "
+                        "draw%%=%u flush%%=%u fb%%=%u fe%%=%u\n",
+                    g_perf_draw_calls, g_perf_verts_drawn, g_perf_vring_overflow,
+                    g_dbg_draw_tex, g_dbg_draw_notex,
+                    g_dbg_load_ok, g_dbg_load_cached, g_dbg_load_fail, g_dbg_load_skip, g_dbg_load_unkfmt,
+                    pct_d, pct_fl, pct_fb, pct_fe);
+            fclose(pf);
+        }
         g_perf_flush_ticks = g_perf_draw_ticks = 0;
         g_perf_fb_ticks = g_perf_fe_ticks = 0;
         g_perf_flush_calls = g_perf_draw_calls = 0;

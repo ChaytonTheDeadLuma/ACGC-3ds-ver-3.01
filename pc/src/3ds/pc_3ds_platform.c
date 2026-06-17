@@ -527,6 +527,11 @@ void pc_plat_frame_begin(void) {
     }
 }
 
+/* Block until the next vertical blank — one VI retrace at 60 Hz. */
+void pc_plat_wait_vblank(void) {
+    gspWaitForVBlank();
+}
+
 void pc_plat_frame_end(void) {
     pc_plat_draw_flush();   /* emit the final pending batch before presenting */
     uint64_t _t0 = pc_plat_ticks();

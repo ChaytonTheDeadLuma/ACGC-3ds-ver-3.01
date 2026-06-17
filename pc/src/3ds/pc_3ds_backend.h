@@ -35,7 +35,8 @@ unsigned pc_plat_linear_free_bytes(void);  /* free linear heap, bytes */
 void pc_plat_gfx_init(void);
 void pc_plat_gfx_shutdown(void);
 void pc_plat_frame_begin(void);    /* begin frame, bind+clear top target, reset vtx ring */
-void pc_plat_frame_end(void);      /* present */
+void pc_plat_frame_end(void);      /* present (syncs to vblank) */
+void pc_plat_wait_vblank(void);    /* block until next vblank (60 Hz retrace) */
 void pc_plat_set_clear_color(uint32_t rgba);
 void pc_plat_draw_test(void);      /* hardcoded test triangle (bring-up) */
 
