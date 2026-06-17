@@ -209,6 +209,10 @@ static int   s_chan_enable[2]   = {0,0};
 static int   s_chan_mat_src[2]  = {0,0};
 static float s_mat_color[2][4]  = {{1,1,1,1},{1,1,1,1}};
 
+/* Resolve the GC colour channel (matC * clamp(ambient + diffuse)) into each
+ * captured vertex's colour. Defined below, after the light statics. */
+static void resolve_channel(PcPlatVtx* v, int n);
+
 static void gx_flush(void) {
     int n = s_cap_n;
     s_in_begin = 0;
@@ -239,21 +243,10 @@ static void gx_flush(void) {
     extern int g_dbg_draw_tex, g_dbg_draw_notex;
     if (tex) g_dbg_draw_tex++; else g_dbg_draw_notex++;
 
-    /* Resolve the GC colour channel into the per-vertex RASC the TEV samples.
-     * The channel forwards the per-vertex GX_VA_CLR0 attribute only when
-     * mat_src == GX_SRC_VTX; emu64's lit world path uses mat_src == GX_SRC_REG
-     * (amb=REG, mat=REG), so RASC there is the material register colour and the
-     * per-vertex colours are unused. We bake the channel result into the vertex
-     * colour: REG -> material register, VTX -> keep vertex colour. (Directional
-     * diffuse for the lit term is deferred; the lit world is approximated at the
-     * material colour, i.e. clamp(ambient+lights) ~ 1.) */
-    if (s_chan_mat_src[0] == 0 /* GX_SRC_REG */) {
-        const float* mc = s_mat_color[0];
-        for (int i = 0; i < n; i++) {
-            s_cap[i].color[0] = mc[0]; s_cap[i].color[1] = mc[1];
-            s_cap[i].color[2] = mc[2]; s_cap[i].color[3] = mc[3];
-        }
-    }
+    /* Resolve the GC colour channel into the per-vertex RASC the TEV samples
+     * (matC from REG/VTX, lit by ambient + per-light diffuse). */
+    resolve_channel(s_cap, n);
+
 
     /* Upload the 2x4 texture matrix to the vertex shader uniform (GPU-side
      * transform) instead of transforming every vertex on CPU. */
@@ -469,6 +462,69 @@ static Light3DS s_lights[8];
 static void unpack_gxcolor(u32 c, float* f) {
     const u8* b = (const u8*)&c;
     f[0]=b[0]/255.0f; f[1]=b[1]/255.0f; f[2]=b[2]/255.0f; f[3]=b[3]/255.0f;
+}
+
+/* Bake the GameCube colour-channel result into each captured vertex colour:
+ *   matC   = (mat_src==VTX) ? vertex colour : material register
+ *   if lit: out.rgb = matC * clamp(ambC + Σ max(0, N·L) · lightColour, 0, 1)
+ *   else  : out.rgb = matC
+ * GC channel lighting is per-vertex Gouraud, so doing it here is exact in form.
+ * emu64 supplies directional lights via GXInitLightPos (the light direction is
+ * in .pos, with .dir/.nd left zero), so we take the light vector from .pos. */
+static void resolve_channel(PcPlatVtx* v, int n) {
+    int msrc = s_chan_mat_src[0];   /* 0=REG, 1=VTX */
+    int en   = s_chan_enable[0];
+    int asrc = s_chan_amb_src[0];
+    const float* mat = s_mat_color[0];
+    const float* amb = s_amb_color[0];
+
+    /* VTX material + no lighting -> vertex colour already is the channel result. */
+    if (msrc != 0 && !en) return;
+
+    /* Pre-normalize each enabled light's direction (from .pos, fallback .nd). */
+    float ldir[8][3]; float lcol[8][3]; int lcount = 0; int lidx[8];
+    if (en) {
+        for (int L = 0; L < 8; L++) {
+            if (!(s_chan_light_mask[0] & (1 << L))) continue;
+            float dx = s_lights[L].pos[0], dy = s_lights[L].pos[1], dz = s_lights[L].pos[2];
+            float dd = dx*dx + dy*dy + dz*dz;
+            if (dd < 1e-12f) { dx = s_lights[L].nd[0]; dy = s_lights[L].nd[1]; dz = s_lights[L].nd[2];
+                               dd = dx*dx + dy*dy + dz*dz; }
+            if (dd < 1e-12f) continue;
+            float inv = 1.0f / sqrtf(dd);
+            ldir[lcount][0]=dx*inv; ldir[lcount][1]=dy*inv; ldir[lcount][2]=dz*inv;
+            lcol[lcount][0]=s_lights[L].col[0]; lcol[lcount][1]=s_lights[L].col[1]; lcol[lcount][2]=s_lights[L].col[2];
+            lidx[lcount] = L; lcount++;
+        }
+    }
+
+    for (int i = 0; i < n; i++) {
+        float mc0, mc1, mc2;
+        if (msrc == 0) { mc0=mat[0]; mc1=mat[1]; mc2=mat[2]; }
+        else           { mc0=v[i].color[0]; mc1=v[i].color[1]; mc2=v[i].color[2]; }
+
+        if (!en) { v[i].color[0]=mc0; v[i].color[1]=mc1; v[i].color[2]=mc2; continue; }
+
+        float a0,a1,a2;
+        if (asrc == 0) { a0=amb[0]; a1=amb[1]; a2=amb[2]; }
+        else           { a0=v[i].color[0]; a1=v[i].color[1]; a2=v[i].color[2]; }
+
+        float nx=v[i].normal[0], ny=v[i].normal[1], nz=v[i].normal[2];
+        float nl = nx*nx + ny*ny + nz*nz;
+        if (nl > 1e-12f) { float inv=1.0f/sqrtf(nl); nx*=inv; ny*=inv; nz*=inv; }
+
+        float dr=0, dg=0, db=0;
+        for (int k = 0; k < lcount; k++) {
+            float d = nx*ldir[k][0] + ny*ldir[k][1] + nz*ldir[k][2];
+            if (d < 0) d = 0;
+            dr += d*lcol[k][0]; dg += d*lcol[k][1]; db += d*lcol[k][2];
+        }
+        float lr=a0+dr, lg=a1+dg, lb=a2+db;
+        if (lr>1) lr=1; if (lg>1) lg=1; if (lb>1) lb=1;
+        if (lr<0) lr=0; if (lg<0) lg=0; if (lb<0) lb=0;
+        v[i].color[0]=mc0*lr; v[i].color[1]=mc1*lg; v[i].color[2]=mc2*lb;
+    }
+    (void)lidx;
 }
 
 /* Populate g_gx_light from the current GX lighting state for the platform

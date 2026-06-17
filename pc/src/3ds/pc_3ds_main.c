@@ -50,6 +50,35 @@ void abort(void) {
     for (;;) {}
 }
 
+/* --- ARM11 fault handler -------------------------------------------------
+ * Catch CPU exceptions (data/prefetch abort, undefined instr, VFP) and dump
+ * the fault address + full register set to sdmc:/ac_panic.txt so a hardware
+ * ARM11 crash becomes host-readable (addr2line the pc/lr against the .elf).
+ * Then chain to libctru's default handler so the normal crash screen still
+ * shows. Uses a dedicated stack so a stack-overflow fault can still be caught. */
+static u8 s_exc_stack[0x1000] __attribute__((aligned(8)));
+static ERRF_ExceptionData s_exc_data;
+
+static void exc_handler(ERRF_ExceptionInfo* e, CpuRegisters* r) {
+    static const char* kind[] = { "PREFETCH_ABORT", "DATA_ABORT", "UNDEFINED", "VFP" };
+    char b[640];
+    int n = snprintf(b, sizeof(b),
+        "\n*** ARM11 EXCEPTION: %s  far=%08lX fsr=%08lX\n"
+        "pc=%08lX lr=%08lX sp=%08lX cpsr=%08lX\n"
+        "r0=%08lX r1=%08lX r2=%08lX r3=%08lX r4=%08lX r5=%08lX r6=%08lX\n"
+        "r7=%08lX r8=%08lX r9=%08lX r10=%08lX r11=%08lX r12=%08lX\n",
+        (e->type <= 3) ? kind[e->type] : "?", (unsigned long)e->far, (unsigned long)e->fsr,
+        (unsigned long)r->pc, (unsigned long)r->lr, (unsigned long)r->sp, (unsigned long)r->cpsr,
+        (unsigned long)r->r[0],(unsigned long)r->r[1],(unsigned long)r->r[2],(unsigned long)r->r[3],
+        (unsigned long)r->r[4],(unsigned long)r->r[5],(unsigned long)r->r[6],(unsigned long)r->r[7],
+        (unsigned long)r->r[8],(unsigned long)r->r[9],(unsigned long)r->r[10],(unsigned long)r->r[11],
+        (unsigned long)r->r[12]);
+    svcOutputDebugString(b, n);
+    FILE* f = fopen("sdmc:/ac_panic.txt", "a");
+    if (f) { fwrite(b, 1, n, f); fflush(f); fclose(f); }
+    ERRF_ExceptionHandler(e, r);   /* noreturn: shows the standard crash screen */
+}
+
 /* --- Game entry points (renamed via -Dmain=ac_entry / -Dmain=boot_main) --- */
 extern void ac_entry(void);
 extern int  boot_main(int argc, const char** argv);
@@ -100,6 +129,9 @@ int main(int argc, char** argv) {
     /* New 3DS: run at 804 MHz + enable the L2 cache (no-op on Old 3DS).
      * Without this the New 3DS runs at the Old 3DS 268 MHz clock (~3x slower). */
     osSetSpeedupEnable(true);
+
+    /* Install the ARM11 fault handler before anything can crash. */
+    threadOnException(exc_handler, s_exc_stack + sizeof(s_exc_stack), &s_exc_data);
 
     pc_plat_gfx_init();
     consoleInit(GFX_BOTTOM, NULL);
