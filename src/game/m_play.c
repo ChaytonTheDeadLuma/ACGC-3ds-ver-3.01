@@ -413,7 +413,9 @@ extern void play_init(GAME* game) {
     u32 aligned;
     u32 size;
 
-    game_resize_hyral(game, -Game_play_HYRAL_SIZE); // reserve bytes from gamealloc
+    // game_resize_hyral omitted: GetFreeArena returns 0 on PC (no MallocInit),
+    // which would create a zero-sized THA and corrupt Matrix_now.
+    // The initial 1 MB THA from game_ct → game_init_hyral is sufficient.
     Common_Set(rhythym_updated, 0);
 
     mFI_ChangeClimate_ForEventNotice();

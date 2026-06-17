@@ -91,7 +91,8 @@ void pc_plat_apply_gx_lights(void) {
 /* Per-frame streaming vertex ring for captured GX geometry. citro3d defers
  * all draws to C3D_FrameEnd, so each draw within a frame needs its own region;
  * the ring bump-allocates per draw and resets at frame_begin. Lives in linear
- * (GPU-visible) memory. Layout matches PcPlatVtx == PlatVtx (9 floats). */
+ * (GPU-visible) memory (0x20000000+ range, via linearAlloc). Layout matches
+ * PcPlatVtx == PlatVtx (9 floats). */
 #define VTX_RING_CAP 65536          /* verts/frame; ~2.3 MB at 36 B/vert */
 static PlatVtx* s_vring = NULL;
 static int      s_vring_used = 0;
