@@ -52,14 +52,30 @@ extern void LightsN_disp_BG(LightsN* lights, GRAPH* graph) {
 
     Light_new* light;
     int i;
+    /* lights->l is Light_new[7] and the N64 hardware max is 7 diffuse lights, so
+     * diffuse_count must be <= 7. A corrupt actor can hand in a garbage count,
+     * which would run this loop far past the BG display-list buffer (new0/new1)
+     * and trample the .bss globals beyond sys_dynamic (ZeroVec, Matrix_now).
+     * Clamp it — valid data is never affected. */
+    int count = lights->diffuse_count;
+    if (count > 7) count = 7;
+
+    /* Skip if the BG light buffers lack room. A corrupt/circular actor list makes
+     * the actor draw loop call this far too many times, overrunning new0/new1 past
+     * sys_dynamic into the .bss globals (ZeroVec, Matrix_now) and faulting the
+     * matrix code. Dropping excess lights beats corrupting memory. */
+    if (graph->bg_opaque_thaga.thaGfx.head_p + (count + 2) > graph->bg_opaque_thaga.thaGfx.tail_p ||
+        graph->bg_translucent_thaga.thaGfx.head_p + (count + 2) > graph->bg_translucent_thaga.thaGfx.tail_p) {
+        return;
+    }
 
     OPEN_DISP(graph);
 
-    gSPNumLights(NOW_BG_OPA_DISP++, lights->diffuse_count);
+    gSPNumLights(NOW_BG_OPA_DISP++, count);
 
     light = lights->l;
 
-    for (i = 0; i < lights->diffuse_count; i) {
+    for (i = 0; i < count; i) {
         i++;
         gSPLight(NOW_BG_OPA_DISP++, light, i);
         gSPLight(NOW_BG_XLU_DISP++, light, i);
@@ -80,16 +96,19 @@ extern void LightsN_disp(LightsN* lights, GRAPH* graph) {
     Gfx* opa_gfx;
     Gfx* xlu_gfx;
 
+    int count = lights->diffuse_count;
+    if (count > 7) count = 7;   /* guard corrupt count (l[7], N64 max 7) */
+
     OPEN_DISP(graph);
     opa_gfx = NOW_POLY_OPA_DISP;
     xlu_gfx = NOW_POLY_XLU_DISP;
 
-    gSPNumLights(opa_gfx++, lights->diffuse_count);
-    gSPNumLights(xlu_gfx++, lights->diffuse_count);
+    gSPNumLights(opa_gfx++, count);
+    gSPNumLights(xlu_gfx++, count);
 
     light = lights->l;
 
-    for (i = 0; i < lights->diffuse_count;) {
+    for (i = 0; i < count;) {
         i++;
         gSPLight(opa_gfx++, light, i);
         gSPLight(xlu_gfx++, light, i);

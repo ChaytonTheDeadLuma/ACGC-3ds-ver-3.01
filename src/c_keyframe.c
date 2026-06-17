@@ -731,6 +731,18 @@ extern void cKF_Si3_draw_SV_R_child(GAME* game, cKF_SkeletonInfo_R_c* keyframe, 
     s_xyz* cur_joint;
     GRAPH* graph;
 
+    /* Bound recursion to the skeleton's joint count. A well-formed skeleton
+     * visits exactly num_joints joints (the tree's child counts sum to
+     * num_joints), so this never affects valid data. But if the joint data is
+     * corrupt, joint_num runs past joint_table, reading garbage child counts
+     * that drive a runaway emit loop — overrunning the GFX display-list buffer
+     * (sys_dynamic) and clobbering the .bss globals just past it (ZeroVec,
+     * Matrix_now), which then faults in the matrix code. This caps it. */
+    if (keyframe == NULL || keyframe->skeleton == NULL ||
+        *joint_num >= keyframe->skeleton->num_joints) {
+        return;
+    }
+
     skel_c_joint = keyframe->skeleton->joint_table;
     skel_c_joint += *joint_num;
     cur_joint = &keyframe->current_joint[*joint_num];

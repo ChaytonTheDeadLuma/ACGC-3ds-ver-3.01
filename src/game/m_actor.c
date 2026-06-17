@@ -508,8 +508,15 @@ extern void Actor_info_draw_actor(GAME_PLAY* play, Actor_info* actor_info) {
     list = actor_info->list;
     for (i = 0; i < ACTOR_PART_NUM; i++) {
         int do_not_draw;
+        int guard = 0;
 
         for (actor = list->actor; actor != NULL; actor = actor->next_actor) {
+            /* Runaway guard: a corrupt/circular next_actor chain would iterate
+             * forever, overrunning the GFX display-list buffers into the .bss
+             * globals. No real scene has anywhere near this many actors per part. */
+            if (++guard > 4096) {
+                break;
+            }
             /* Apply projection matrix to actor position */
             Skin_Matrix_PrjMulVector(&play->projection_matrix, &actor->world.position, &actor->camera_position,
                                      &actor->camera_w);
