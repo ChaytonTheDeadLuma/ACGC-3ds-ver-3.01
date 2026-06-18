@@ -23,7 +23,8 @@ int g_dbg_draw_tex = 0, g_dbg_draw_notex = 0;
 
 /* Profiling accumulators (reset every frame, printed in VIWaitForRetrace). */
 uint64_t g_perf_flush_ticks  = 0;
-uint64_t g_perf_light_ticks  = 0;
+uint64_t g_perf_light_ticks  = 0;   /* resolve_channel (per-vertex lighting) */
+uint64_t g_perf_tev_ticks    = 0;   /* pc_plat_set_tev (TEV translation)     */
 uint64_t g_perf_draw_ticks   = 0;
 uint64_t g_perf_fb_ticks     = 0;  /* frame_begin */
 uint64_t g_perf_fe_ticks     = 0;  /* frame_end   */
@@ -112,6 +113,9 @@ static PcTevState s_tev = {
           .tex_map = 0, .kcsel = 12, .kasel = 28 },
     },
 };
+/* Set whenever the game changes TEV state; gates the (otherwise per-batch) PICA
+ * TEV reconfiguration in gx_flush, and forced once per frame on frame-open. */
+static int s_tev_dirty = 1;
 
 /* --- TEV combine dump (diagnostic): record every unique combine AC uses to
  * sdmc:/tev.txt so the real mapping can be implemented from data, not guesses. */
@@ -223,7 +227,7 @@ static void gx_flush(void) {
     /* Lazily open the frame on the first geometry of the visual frame. This is
      * what avoids the flashing: frames with no draws never get cleared/presented,
      * so the redundant VIWaitForRetrace calls the game makes show nothing new. */
-    if (!s_frame_open) { pc_plat_frame_begin(); s_frame_open = 1; }
+    if (!s_frame_open) { pc_plat_frame_begin(); s_frame_open = 1; s_tev_dirty = 1; }
 
     /* Combined transform: POST * Projection * Modelview (cached). */
     if (s_mtx_dirty) {
@@ -245,15 +249,23 @@ static void gx_flush(void) {
 
     /* Resolve the GC colour channel into the per-vertex RASC the TEV samples
      * (matC from REG/VTX, lit by ambient + per-light diffuse). */
-    resolve_channel(s_cap, n);
-
+    { uint64_t _tl = pc_plat_ticks();
+      resolve_channel(s_cap, n);
+      g_perf_light_ticks += pc_plat_ticks() - _tl; g_perf_light_calls++; }
 
     /* Upload the 2x4 texture matrix to the vertex shader uniform (GPU-side
      * transform) instead of transforming every vertex on CPU. */
     pc_plat_set_texmtx(s_texgen0_mtx == GX_TEXMTX0 ? s_texmtx : s_texmtx_identity);
 
-    /* Translate the full GX TEV state to PICA fixed-function TEV stages. */
-    pc_plat_set_tev(&s_tev);
+    /* Translate the full GX TEV state to PICA stages — only when the game
+     * actually changed TEV state (dirty flag), instead of hashing it every
+     * batch. Forced once per frame (set on frame-open above). */
+    if (s_tev_dirty) {
+        uint64_t _tt = pc_plat_ticks();
+        pc_plat_set_tev(&s_tev);
+        s_tev_dirty = 0;
+        g_perf_tev_ticks += pc_plat_ticks() - _tt;
+    }
 
     if (s_prim == GX_QUADS) {
         int tn = 0;
@@ -509,9 +521,9 @@ static void resolve_channel(PcPlatVtx* v, int n) {
         if (asrc == 0) { a0=amb[0]; a1=amb[1]; a2=amb[2]; }
         else           { a0=v[i].color[0]; a1=v[i].color[1]; a2=v[i].color[2]; }
 
+        /* emu64 supplies unit-length normals, so skip the per-vertex 1/sqrt
+         * normalize (a hot op); any small non-unit error is visually harmless. */
         float nx=v[i].normal[0], ny=v[i].normal[1], nz=v[i].normal[2];
-        float nl = nx*nx + ny*ny + nz*nz;
-        if (nl > 1e-12f) { float inv=1.0f/sqrtf(nl); nx*=inv; ny*=inv; nz*=inv; }
 
         float dr=0, dg=0, db=0;
         for (int k = 0; k < lcount; k++) {
@@ -552,17 +564,20 @@ static void populate_gx_light(void) {
 /* --- TEV colour combine (full per-stage capture) --- */
 void GXSetTevColorIn(u32 stage, u32 a, u32 b, u32 c, u32 d) {
     if (stage >= 8) return;
+    s_tev_dirty = 1;
     s_tev.stage[stage].cin[0] = (signed char)a; s_tev.stage[stage].cin[1] = (signed char)b;
     s_tev.stage[stage].cin[2] = (signed char)c; s_tev.stage[stage].cin[3] = (signed char)d;
 }
 void GXSetTevAlphaIn(u32 stage, u32 a, u32 b, u32 c, u32 d) {
     if (stage >= 8) return;
+    s_tev_dirty = 1;
     s_tev.stage[stage].ain[0] = (signed char)a; s_tev.stage[stage].ain[1] = (signed char)b;
     s_tev.stage[stage].ain[2] = (signed char)c; s_tev.stage[stage].ain[3] = (signed char)d;
 }
 void GXSetTevColorOp(u32 stage, u32 op, u32 bias, u32 scale, u8 clamp, u32 out_reg) {
     (void)clamp; (void)out_reg;
     if (stage >= 8) return;
+    s_tev_dirty = 1;
     s_tev.stage[stage].cop = (signed char)op;     /* 0=ADD 1=SUB */
     s_tev.stage[stage].cbias = (signed char)bias; /* 0=zero 1=+.5 2=-.5 */
     s_tev.stage[stage].cscale = (signed char)scale;
@@ -570,35 +585,38 @@ void GXSetTevColorOp(u32 stage, u32 op, u32 bias, u32 scale, u8 clamp, u32 out_r
 void GXSetTevAlphaOp(u32 stage, u32 op, u32 bias, u32 scale, u8 clamp, u32 out_reg) {
     (void)clamp; (void)out_reg;
     if (stage >= 8) return;
+    s_tev_dirty = 1;
     s_tev.stage[stage].aop = (signed char)op;
     s_tev.stage[stage].abias = (signed char)bias;
     s_tev.stage[stage].ascale = (signed char)scale;
 }
-void GXSetNumTevStages(u8 n) { s_tev.nstages = (n < 1) ? 1 : (n > 8 ? 8 : n); }
+void GXSetNumTevStages(u8 n) { s_tev.nstages = (n < 1) ? 1 : (n > 8 ? 8 : n); s_tev_dirty = 1; }
 
-void GXSetTevKColorSel(u32 stage, u32 sel) { if (stage < 8) s_tev.stage[stage].kcsel = (signed char)sel; }
-void GXSetTevKAlphaSel(u32 stage, u32 sel) { if (stage < 8) s_tev.stage[stage].kasel = (signed char)sel; }
+void GXSetTevKColorSel(u32 stage, u32 sel) { if (stage < 8) { s_tev.stage[stage].kcsel = (signed char)sel; s_tev_dirty = 1; } }
+void GXSetTevKAlphaSel(u32 stage, u32 sel) { if (stage < 8) { s_tev.stage[stage].kasel = (signed char)sel; s_tev_dirty = 1; } }
 
 static void unpack_rgba8(u32 c, float* f) {  /* 0xRRGGBBAA */
     f[0]=((c>>24)&0xFF)/255.0f; f[1]=((c>>16)&0xFF)/255.0f;
     f[2]=((c>> 8)&0xFF)/255.0f; f[3]=( c     &0xFF)/255.0f;
 }
-void GXSetTevKColor(u32 id, u32 color) { if (id < 4) unpack_rgba8(color, s_tev.kcolor[id]); }
-void GXSetTevColor(u32 id, u32 color)  { if (id < 4) unpack_rgba8(color, s_tev.creg[id]); }
+void GXSetTevKColor(u32 id, u32 color) { if (id < 4) { unpack_rgba8(color, s_tev.kcolor[id]); s_tev_dirty = 1; } }
+void GXSetTevColor(u32 id, u32 color)  { if (id < 4) { unpack_rgba8(color, s_tev.creg[id]); s_tev_dirty = 1; } }
 void GXSetTevColorS10(u32 id, s16 r, s16 g, s16 b, s16 a) {
     if (id >= 4) return;
+    s_tev_dirty = 1;
     s_tev.creg[id][0]=r/255.0f; s_tev.creg[id][1]=g/255.0f;
     s_tev.creg[id][2]=b/255.0f; s_tev.creg[id][3]=a/255.0f;
 }
 
 /* GXSetTevOrder: stage's texmap + colour channel. (texcoord/J2D handled in
  * pc_3ds_tex.c; here we record which texmap each stage samples.) */
-void GXSetTevTexMap(u32 stage, int map) { if (stage < 8) s_tev.stage[stage].tex_map = (signed char)map; }
+void GXSetTevTexMap(u32 stage, int map) { if (stage < 8) { s_tev.stage[stage].tex_map = (signed char)map; s_tev_dirty = 1; } }
 
 /* Presets expand to the same color/alpha inputs as the GameCube GXSetTevOp. */
 void GXSetTevOp(u32 stage, u32 mode) {
     if (stage >= 8) return;
     PcTevStage* s = &s_tev.stage[stage];
+    s_tev_dirty = 1;
     s->cop = 0; s->aop = 0; s->cbias = 0; s->abias = 0; s->cscale = 0; s->ascale = 0;
     switch (mode) {
         case 0: /* GX_MODULATE */
@@ -753,17 +771,22 @@ void VIWaitForRetrace(void) {
     if ((s_retrace_count % 30) == 0) {
         extern int g_dbg_load_ok, g_dbg_load_fail, g_dbg_load_skip,
                    g_dbg_load_cached, g_dbg_load_unkfmt;
-        uint64_t nonlight_nondraw = g_perf_flush_ticks - g_perf_draw_ticks;
-        uint64_t total = g_perf_fb_ticks + nonlight_nondraw
-                       + g_perf_draw_ticks + g_perf_fe_ticks;
-        unsigned pct_d  = total ? (unsigned)(g_perf_draw_ticks      * 100ULL / total) : 0;
-        unsigned pct_fb = total ? (unsigned)(g_perf_fb_ticks        * 100ULL / total) : 0;
-        unsigned pct_fe = total ? (unsigned)(g_perf_fe_ticks        * 100ULL / total) : 0;
-        unsigned pct_fl = total ? (unsigned)(nonlight_nondraw       * 100ULL / total) : 0;
-        printf("[PERF] draw=%u%%(%dx) flush=%u%% fb=%u%% fe=%u%% vtx=%d ovf=%d\n"
+        /* flush_ticks wraps all of gx_flush (incl. draw_verts, resolve_channel,
+         * set_tev). Break it out: light = resolve_channel, tev = set_tev, and the
+         * remaining "flush" = set_texmtx + state + dispatch. */
+        uint64_t lt = g_perf_light_ticks, tt = g_perf_tev_ticks;
+        uint64_t rest = g_perf_flush_ticks - g_perf_draw_ticks - lt - tt;
+        uint64_t total = g_perf_fb_ticks + g_perf_draw_ticks + lt + tt + rest + g_perf_fe_ticks;
+        unsigned pct_d   = total ? (unsigned)(g_perf_draw_ticks * 100ULL / total) : 0;
+        unsigned pct_fb  = total ? (unsigned)(g_perf_fb_ticks   * 100ULL / total) : 0;
+        unsigned pct_fe  = total ? (unsigned)(g_perf_fe_ticks   * 100ULL / total) : 0;
+        unsigned pct_fl  = total ? (unsigned)(rest             * 100ULL / total) : 0;
+        unsigned pct_lt  = total ? (unsigned)(lt               * 100ULL / total) : 0;
+        unsigned pct_tt  = total ? (unsigned)(tt               * 100ULL / total) : 0;
+        printf("[PERF] draw=%u%%(%dx) flush=%u%% light=%u%% tev=%u%% fb=%u%% fe=%u%% vtx=%d ovf=%d\n"
                "      | tex=%d notex=%d | load ok=%d cache=%d fail=%d skip=%d\n",
                pct_d, g_perf_draw_calls,
-               pct_fl, pct_fb, pct_fe,
+               pct_fl, pct_lt, pct_tt, pct_fb, pct_fe,
                g_perf_verts_drawn, g_perf_vring_overflow,
                g_dbg_draw_tex, g_dbg_draw_notex, g_dbg_load_ok, g_dbg_load_cached,
                g_dbg_load_fail, g_dbg_load_skip);
@@ -773,18 +796,20 @@ void VIWaitForRetrace(void) {
             extern float g_dbg_vcmin, g_dbg_vcmax; extern int g_dbg_vc_n;
             fprintf(pf, "draws=%d verts=%d ovf=%d | tex=%d notex=%d | "
                         "load ok=%d cache=%d fail=%d skip=%d unkfmt=%d | "
-                        "draw%%=%u flush%%=%u fb%%=%u fe%%=%u | "
+                        "draw%%=%u flush%%=%u light%%=%u tev%%=%u fb%%=%u fe%%=%u | "
                         "vcol min=%.3f max=%.3f n=%d\n",
                     g_perf_draw_calls, g_perf_verts_drawn, g_perf_vring_overflow,
                     g_dbg_draw_tex, g_dbg_draw_notex,
                     g_dbg_load_ok, g_dbg_load_cached, g_dbg_load_fail, g_dbg_load_skip, g_dbg_load_unkfmt,
-                    pct_d, pct_fl, pct_fb, pct_fe,
+                    pct_d, pct_fl, pct_lt, pct_tt, pct_fb, pct_fe,
                     g_dbg_vcmin, g_dbg_vcmax, g_dbg_vc_n);
             fclose(pf);
         }
         g_perf_flush_ticks = g_perf_draw_ticks = 0;
+        g_perf_light_ticks = g_perf_tev_ticks = 0;
         g_perf_fb_ticks = g_perf_fe_ticks = 0;
         g_perf_flush_calls = g_perf_draw_calls = 0;
+        g_perf_light_calls = 0;
         g_perf_verts_drawn = 0;
         g_dbg_draw_tex = g_dbg_draw_notex = 0;
         g_dbg_load_ok = g_dbg_load_fail = g_dbg_load_skip = 0;

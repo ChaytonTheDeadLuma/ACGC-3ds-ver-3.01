@@ -105,7 +105,6 @@ float g_dbg_vcmin = 1.0f, g_dbg_vcmax = 0.0f; int g_dbg_vc_n = 0;
  * to keep libctru's command buffer from overflowing on draw-heavy scenes.
  * Reset each frame_begin since citro3d state is re-established per frame. */
 static const void* s_st_tex      = NULL;
-static unsigned    s_st_tev_hash = 0;     /* last-applied TEV-state hash (0 = none) */
 static C3D_Tex     s_white_tex;           /* 1x1 white fallback for untextured draws */
 static int         s_st_dep_en = -1, s_st_dep_cmp = -1, s_st_dep_wr = -1;
 static int         s_st_cull   = -1;
@@ -345,14 +344,10 @@ static u32 pack_rgba(const float c[4]) {
 static const GPU_TEVSCALE k_scale[4] = { GPU_TEVSCALE_1, GPU_TEVSCALE_2, GPU_TEVSCALE_4, GPU_TEVSCALE_1 };
 
 void pc_plat_set_tev(const PcTevState* tev) {
-    /* Hash the relevant state so we only re-emit on change. */
-    unsigned h = 2166136261u;
-    const unsigned char* p = (const unsigned char*)tev;
-    for (size_t i = 0; i < sizeof(*tev); i++) { h ^= p[i]; h *= 16777619u; }
-    if (h == 0) h = 1;
-    if (h == s_st_tev_hash) return;
+    /* Called only when the GX TEV state actually changed (gx_flush gates this on
+     * its dirty flag), so just flush the pending batch and re-emit — no need to
+     * hash the state here. */
     pc_plat_draw_flush();
-    s_st_tev_hash = h;
 
     int nst = tev->nstages; if (nst < 1) nst = 1; if (nst > 6) nst = 6;
     for (int i = 0; i < 6; i++) {
@@ -608,7 +603,7 @@ void pc_plat_frame_begin(void) {
      * frame, so the first draw must re-emit TEV/depth/cull/texture. */
     s_st_texmtx_dirty = 1;
     s_st_projView_dirty = 1;
-    s_st_tex = NULL; s_st_tev_hash = 0;
+    s_st_tex = NULL;
     s_st_dep_en = -1; s_st_dep_cmp = -1; s_st_dep_wr = -1;
     s_st_cull = -1;
     s_st_at_en = -1; s_st_at_cmp = -1; s_st_at_ref = -1;
