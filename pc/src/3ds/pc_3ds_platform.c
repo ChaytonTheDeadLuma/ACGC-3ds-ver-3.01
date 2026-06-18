@@ -344,9 +344,15 @@ static u32 pack_rgba(const float c[4]) {
 static const GPU_TEVSCALE k_scale[4] = { GPU_TEVSCALE_1, GPU_TEVSCALE_2, GPU_TEVSCALE_4, GPU_TEVSCALE_1 };
 
 void pc_plat_set_tev(const PcTevState* tev) {
-    /* Called only when the GX TEV state actually changed (gx_flush gates this on
-     * its dirty flag), so just flush the pending batch and re-emit — no need to
-     * hash the state here. */
+    /* The gx_flush dirty flag gates *whether* we're called; but emu64 re-sets the
+     * same combiner for every material, so also skip the expensive 6-stage PICA
+     * reconfig when the resolved state is identical to the last one applied. */
+    static PcTevState s_last_tev;
+    static int s_have_last_tev = 0;
+    if (s_have_last_tev && memcmp(tev, &s_last_tev, sizeof(*tev)) == 0) return;
+    s_last_tev = *tev;
+    s_have_last_tev = 1;
+
     pc_plat_draw_flush();
 
     int nst = tev->nstages; if (nst < 1) nst = 1; if (nst > 6) nst = 6;
