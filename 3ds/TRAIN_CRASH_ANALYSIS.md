@@ -54,6 +54,25 @@ dense town scene the GC buffer wouldn't hit, or the port draws more actors than 
 (cull/list discrepancy). **Actor count is the lever to investigate**, since lights/actor
 is bounded.
 
+## UPDATE — actor-system code verified CORRECT (circular-list ruled out statically)
+Read the full spawn/link/init/reset path:
+- `Actor_init_actor_class` (m_actor.c:688) starts with `mem_clear(actor, class_size, 0)`
+  — the actor struct is fully zeroed, so `next_actor`/`prev_actor` start NULL.
+- `Actor_info_part_new`/`Actor_info_part_delete` are correct doubly-linked-list head
+  insert / unlink. No double-add path (each make_actor allocates a fresh actor).
+- `Actor_info_make_actor` caps creation at `mAc_MAX_ACTORS = 200` and (TARGET_PC) SKIPS
+  stubbed/NULL-profile actors — so the port has FEWER real actors than GC, not more.
+- `Actor_info_ct` does `bzero(actor_info, ...)` — the list is fully reset per scene, so
+  no cross-scene accumulation.
+=> No static path produces a corrupt/circular `next_actor`. **Hypothesis 2 is unlikely.**
+
+The overflow (~795 BG light Gfx vs 512 capacity) exceeds even the 4:3-equivalent
+(~636 = 795/1.25), so **widescreen cull-widening alone doesn't explain it** — the port
+is emitting more BG light Gfx than the GC buffer holds for some reason not visible
+statically. Could be: more actors pass cull than on GC, higher diffuse_count, or the
+scene genuinely denser than GC's equivalent. **This is the open question; it needs a
+runtime count compared against the desktop build (which works).**
+
 ## Ranked hypotheses
 1. **Dense scene + GC-sized buffer + widescreen cull-widening tips it over.**
    Most consistent with the data (valid counts, many distinct light ptrs). Fix = enlarge
