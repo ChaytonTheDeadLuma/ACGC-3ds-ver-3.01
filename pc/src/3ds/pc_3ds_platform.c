@@ -9,6 +9,7 @@
 
 /* Profiling counters defined in pc_3ds_gx.c. */
 extern uint64_t g_perf_draw_ticks, g_perf_fb_ticks, g_perf_fe_ticks;
+extern uint64_t g_perf_drawcall_ticks;
 extern int      g_perf_draw_calls;
 
 /* GX lighting state (populated by pc_3ds_gx.c, consumed by pc_plat_apply_gx_lights). */
@@ -120,7 +121,9 @@ static GPU_Primitive_t s_batch_gp = GPU_TRIANGLES;
 
 void pc_plat_draw_flush(void) {
     if (s_batch_active) {
+        uint64_t _t = pc_plat_ticks();
         C3D_DrawArrays(s_batch_gp, s_batch_first, s_batch_count);
+        g_perf_drawcall_ticks += pc_plat_ticks() - _t;
         s_batch_active = 0;
         g_perf_draw_calls++;
     }

@@ -25,6 +25,7 @@ int g_dbg_draw_tex = 0, g_dbg_draw_notex = 0;
 uint64_t g_perf_flush_ticks  = 0;
 uint64_t g_perf_light_ticks  = 0;   /* resolve_channel (per-vertex lighting) */
 uint64_t g_perf_tev_ticks    = 0;   /* pc_plat_set_tev (TEV translation)     */
+uint64_t g_perf_drawcall_ticks = 0; /* C3D_DrawArrays (GPU submission)       */
 uint64_t g_perf_draw_ticks   = 0;
 uint64_t g_perf_fb_ticks     = 0;  /* frame_begin */
 uint64_t g_perf_fe_ticks     = 0;  /* frame_end   */
@@ -783,6 +784,10 @@ void VIWaitForRetrace(void) {
         unsigned pct_fl  = total ? (unsigned)(rest             * 100ULL / total) : 0;
         unsigned pct_lt  = total ? (unsigned)(lt               * 100ULL / total) : 0;
         unsigned pct_tt  = total ? (unsigned)(tt               * 100ULL / total) : 0;
+        /* Cross-cutting: of the whole frame, how much is C3D_DrawArrays itself
+         * (spans draw/tev/flush). High => draw-call-bound => batching pays. */
+        extern uint64_t g_perf_drawcall_ticks;
+        unsigned pct_dc  = total ? (unsigned)(g_perf_drawcall_ticks * 100ULL / total) : 0;
         printf("[PERF] draw=%u%%(%dx) flush=%u%% light=%u%% tev=%u%% fb=%u%% fe=%u%% vtx=%d ovf=%d\n"
                "      | tex=%d notex=%d | load ok=%d cache=%d fail=%d skip=%d\n",
                pct_d, g_perf_draw_calls,
@@ -796,17 +801,17 @@ void VIWaitForRetrace(void) {
             extern float g_dbg_vcmin, g_dbg_vcmax; extern int g_dbg_vc_n;
             fprintf(pf, "draws=%d verts=%d ovf=%d | tex=%d notex=%d | "
                         "load ok=%d cache=%d fail=%d skip=%d unkfmt=%d | "
-                        "draw%%=%u flush%%=%u light%%=%u tev%%=%u fb%%=%u fe%%=%u | "
+                        "draw%%=%u flush%%=%u light%%=%u tev%%=%u fb%%=%u fe%%=%u dc%%=%u | "
                         "vcol min=%.3f max=%.3f n=%d\n",
                     g_perf_draw_calls, g_perf_verts_drawn, g_perf_vring_overflow,
                     g_dbg_draw_tex, g_dbg_draw_notex,
                     g_dbg_load_ok, g_dbg_load_cached, g_dbg_load_fail, g_dbg_load_skip, g_dbg_load_unkfmt,
-                    pct_d, pct_fl, pct_lt, pct_tt, pct_fb, pct_fe,
+                    pct_d, pct_fl, pct_lt, pct_tt, pct_fb, pct_fe, pct_dc,
                     g_dbg_vcmin, g_dbg_vcmax, g_dbg_vc_n);
             fclose(pf);
         }
         g_perf_flush_ticks = g_perf_draw_ticks = 0;
-        g_perf_light_ticks = g_perf_tev_ticks = 0;
+        g_perf_light_ticks = g_perf_tev_ticks = g_perf_drawcall_ticks = 0;
         g_perf_fb_ticks = g_perf_fe_ticks = 0;
         g_perf_flush_calls = g_perf_draw_calls = 0;
         g_perf_light_calls = 0;
