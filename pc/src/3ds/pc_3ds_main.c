@@ -106,7 +106,7 @@ void pc_platform_swap_buffers(void) {
     pc_plat_frame_end();
 }
 
-/* Pump input; START requests quit. */
+/* Pump input; B+X+START combo requests quit (matching GC debug mode). */
 int pc_platform_poll_events(void) {
     hidScanInput();
     g_hid_keys_held = hidKeysHeld();
@@ -118,7 +118,8 @@ int pc_platform_poll_events(void) {
 
     /* C-stick read requires IR service init; skip for now (always 0). */
 
-    if (hidKeysDown() & KEY_START)
+    uint32_t held = hidKeysHeld();
+    if ((held & KEY_B) && (held & KEY_X) && (held & KEY_START))
         g_pc_running = 0;
     return g_pc_running;
 }

@@ -601,6 +601,59 @@ void pc_plat_set_cull(int mode) {
     C3D_CullFace(c);
 }
 
+/* Scissor: map GC 640x480 coords to 3DS 400x240 with -90° rotation.
+ * The POST matrix in the vertex shader rotates the content so that GC
+ * (x, y) → 3DS (400 - y*400/480, x*240/640).  The scissor rect corners
+ * follow the same transform.  Writing to the PICA registers directly via
+ * GPUCMD is safe between C3D_FrameBegin and C3D_FrameEnd. */
+void pc_plat_set_scissor(int left, int top, int wd, int ht) {
+    pc_plat_draw_flush();
+
+    /* Transform the four corners, then take the axis-aligned bounding box
+     * in 3DS screen space. This handles the -90° rotation correctly and
+     * also works when there is no POST matrix (straight scale+flip). */
+    int r = left + wd;
+    int b = top + ht;
+
+    /* Each GC pixel (x,y) → 3DS pixel (xs, ys):
+     *   xs = (480 - y) * 400 / 480   — y goes to x, flipped
+     *   ys = x * 240 / 640            — x goes to y            */
+#define MAP_X(y)  ((480 - (y)) * 400 / 480)
+#define MAP_Y(x)  ((x) * 240 / 640)
+
+    int x1 = MAP_X(b);   /* bottom edge  → smallest 3DS x */
+    int y1 = MAP_Y(left); /* left edge    → smallest 3DS y */
+    int x2 = MAP_X(top);  /* top edge     → largest 3DS x  */
+    int y2 = MAP_Y(r);    /* right edge   → largest 3DS y  */
+
+#undef MAP_X
+#undef MAP_Y
+
+    if (x1 < 0) x1 = 0; if (x1 > 400) x1 = 400;
+    if (y1 < 0) y1 = 0; if (y1 > 240) y1 = 240;
+    if (x2 < 0) x2 = 0; if (x2 > 400) x2 = 400;
+    if (y2 < 0) y2 = 0; if (y2 > 240) y2 = 240;
+
+    if (x1 == x2) x2 = x1 + 1;  /* PICA needs non-zero area */
+    if (y1 == y2) y2 = y1 + 1;
+
+    /* PICA scissor registers (packed Y:X, 12-bit coords). Layout:
+     *   0x00420: corner 2 (bottom-right)
+     *   0x00422: corner 1 (top-left)
+     *   0x00424: mode (0=off, 1=on)                              */
+    bool full = (x1 <= 0 && y1 <= 0 && x2 >= 399 && y2 >= 239);
+    GPUCMD_AddSingleParam(0x00000424, full ? 0 : 1);
+    GPUCMD_AddSingleParam(0x00000422, (y1 << 16) | (x1 & 0xFFF));
+    GPUCMD_AddSingleParam(0x00000420, (y2 << 16) | (x2 & 0xFFF));
+}
+
+/* Viewport is effectively fixed on 3DS (always the full 400x240 top
+ * screen, handled by the C3D_RenderTarget).  The POST matrix does the
+ * coordinate rotation so there is no need to remap GX viewports. */
+void pc_plat_set_viewport(int x, int y, int w, int h) {
+    (void)x; (void)y; (void)w; (void)h;
+}
+
 void pc_plat_set_clear_color(uint32_t rgba) { s_clear = rgba; }
 
 void pc_plat_frame_begin(void) {

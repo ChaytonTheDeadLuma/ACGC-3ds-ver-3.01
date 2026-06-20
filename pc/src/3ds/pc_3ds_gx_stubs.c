@@ -47,18 +47,16 @@ int GXSetNumIndStages(void) { return 0; }
 int GXSetNumTexGens(void) { return 0; }
 int GXSetPixelFmt(void) { return 0; }
 int GXSetPointSize(void) { return 0; }
-int GXSetScissor(void) { return 0; }
-int GXSetScissorBoxOffset(void) { return 0; }
-int GXSetTevDirect(void) { return 0; }
-int GXSetTevSwapMode(void) { return 0; }
-int GXSetTevSwapModeTable(void) { return 0; }
-int GXSetTexCopyDst(void) { return 0; }
-int GXSetTexCopySrc(void) { return 0; }
-int GXSetViewport(void) { return 0; }
+
 int GXSetVtxAttrFmt(void) { return 0; }
 int GXSetVtxDesc(void) { return 0; }
 int GXSetZCompLoc(void) { return 0; }
 int GXSetZTexture(void) { return 0; }
+int GXSetTexCopySrc(void) { return 0; }
+int GXSetTexCopyDst(void) { return 0; }
+int GXSetTevSwapMode(void) { return 0; }
+int GXSetTevSwapModeTable(void) { return 0; }
+int GXSetTevDirect(void) { return 0; }
 /* PAD: implemented in pc_3ds_pad.c */
 int pc_audio_update_volumes(void) { return 0; }
 int pc_crash_get_addr(void) { return 0; }

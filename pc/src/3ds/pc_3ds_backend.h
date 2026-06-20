@@ -142,6 +142,11 @@ void pc_plat_apply_gx_lights(void);
  * GXSetCullMode / GXSetAlphaCompare). Apply before the next pc_plat_draw_verts. */
 void pc_plat_set_depth(int enable, int cmp_func, int write);
 void pc_plat_set_cull(int cull_mode);
+/* Scissor and viewport. GXSetScissor passes (left, top, wd, ht) in GC
+ * 640x480 coordinates; the platform layer rotates + scales them for the
+ * 3DS 400x240 framebuffer. */
+void pc_plat_set_scissor(int left, int top, int wd, int ht);
+void pc_plat_set_viewport(int x, int y, int w, int h);
 /* Alpha test: discard fragments failing (alpha cmp_func ref). enable=0 -> off.
  * cmp_func uses PC_CMP_* values; ref is 0..255. */
 void pc_plat_set_alpha_test(int enable, int cmp_func, int ref);

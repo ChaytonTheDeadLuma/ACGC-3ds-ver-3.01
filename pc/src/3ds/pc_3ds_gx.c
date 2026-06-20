@@ -90,6 +90,11 @@ static int s_at_enable = 0;
 static int s_at_func   = PC_CMP_ALWAYS;
 static int s_at_ref    = 0;
 
+/* Scissor + viewport state (declared before gx_flush which references them). */
+static int s_sc_left  = 0, s_sc_top  = 0, s_sc_wd  = 640, s_sc_ht  = 480;
+static int s_vp_x     = 0, s_vp_y    = 0, s_vp_w   = 640, s_vp_h   = 480;
+static int s_sc_dirty = 0;
+
 /* Blend (GXSetBlendMode): enabled only for GX_BM_BLEND. */
 #define GX_BM_BLEND 1
 static int s_bl_enable = 0;
@@ -237,11 +242,15 @@ static void gx_flush(void) {
         s_mtx_dirty = 0;
     }
 
-    /* Apply this material's depth + cull + alpha-test state to the upcoming draw. */
+    /* Apply this material's depth + cull + alpha-test + scissor state. */
     pc_plat_set_depth(s_z_enable, s_z_func, s_z_write);
     pc_plat_set_cull(s_cull);
     pc_plat_set_alpha_test(s_at_enable, s_at_func, s_at_ref);
     pc_plat_set_blend(s_bl_enable, s_bl_src, s_bl_dst);
+    if (s_sc_dirty) {
+        pc_plat_set_scissor(s_sc_left, s_sc_top, s_sc_wd, s_sc_ht);
+        s_sc_dirty = 0;
+    }
 
     /* Bind the texture for the texmap that TEV stage 0 samples (NULL = none). */
     const void* tex = pc_3ds_active_texture();
@@ -436,6 +445,30 @@ void GXSetBlendMode(u32 type, u32 src_factor, u32 dst_factor, u32 op) {
     s_bl_enable = (type == GX_BM_BLEND);
     s_bl_src    = (int)src_factor;
     s_bl_dst    = (int)dst_factor;
+}
+
+/* ------------------------------------------------------------------ */
+/* Scissor + viewport                                                  */
+/* ------------------------------------------------------------------ */
+void GXSetScissor(u32 left, u32 top, u32 wd, u32 ht) {
+    flush_if_complete();
+    if ((int)left != s_sc_left || (int)top != s_sc_top ||
+        (int)wd  != s_sc_wd   || (int)ht  != s_sc_ht) {
+        s_sc_left = (int)left; s_sc_top = (int)top;
+        s_sc_wd   = (int)wd;   s_sc_ht  = (int)ht;
+        s_sc_dirty = 1;
+    }
+}
+
+void GXSetScissorBoxOffset(s32 x, s32 y) { (void)x; (void)y; }
+
+void GXSetViewport(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
+    (void)nearz; (void)farz;
+    flush_if_complete();
+    int ix = (int)left, iy = (int)top, iw = (int)wd, ih = (int)ht;
+    if (ix != s_vp_x || iy != s_vp_y || iw != s_vp_w || ih != s_vp_h) {
+        s_vp_x = ix; s_vp_y = iy; s_vp_w = iw; s_vp_h = ih;
+    }
 }
 
 /* ------------------------------------------------------------------ */
