@@ -302,16 +302,20 @@ void GXLoadTexObj(void* obj, u32 id) {
     if (!img || w <= 0 || h <= 0 || w > 1024 || h > 1024) { s_tex_for_map[id] = NULL; g_dbg_load_skip++; return; }
 
     /* CI formats need their TLUT folded into the content key. */
-    u32 tlut_hash = 0;
+    u32 tlut_key = 0;
+    u32 pal_hash = 0;
     int tlut_name = (fmt == GX_TF_C4 || fmt == GX_TF_C8) ? (int)o[TEXOBJ_TLUT_NAME] : -1;
-    if (tlut_name >= 0 && tlut_name < 16 && s_tlut[tlut_name].data)
-        tlut_hash = tex_hash(s_tlut[tlut_name].data, 16, 16, GX_TF_RGB5A3);
+    if (tlut_name >= 0 && tlut_name < 16 && s_tlut[tlut_name].data) {
+        tlut_key = (u32)(uintptr_t)s_tlut[tlut_name].data;
+        pal_hash = tex_hash(s_tlut[tlut_name].data, s_tlut[tlut_name].format,
+                            s_tlut[tlut_name].n_entries, s_tlut[tlut_name].is_be);
+    }
 
     u32 key  = o[TEXOBJ_IMAGE_PTR];
-    u32 hash = tex_hash(img, w, h, fmt) ^ (tlut_hash * 2654435761u);
+    u32 hash = tex_hash(img, w, h, fmt) ^ (pal_hash * 2654435761u);
 
     /* Cache hit: bind existing C3D_Tex. */
-    void* cached = pc_plat_tex_find(key, hash);
+    void* cached = pc_plat_tex_find_ex(key, hash, w, h, fmt, tlut_name, tlut_key, pal_hash);
     if (cached) { s_tex_for_map[id] = cached; g_dbg_load_cached++; return; }
 
     /* Decode GC -> linear RGBA8, then hand to the platform tiler/uploader. */
@@ -339,7 +343,8 @@ void GXLoadTexObj(void* obj, u32 id) {
         default: free(rgba); s_tex_for_map[id] = NULL; g_dbg_load_unkfmt++; return;
     }
 
-    s_tex_for_map[id] = pc_plat_tex_upload(key, hash, rgba, w, h, (int)ws, (int)wt, (int)filt);
+    s_tex_for_map[id] = pc_plat_tex_upload_ex(key, hash, rgba, w, h, fmt, tlut_name,
+                                              tlut_key, pal_hash, (int)ws, (int)wt, (int)filt);
     if (s_tex_for_map[id]) g_dbg_load_ok++; else g_dbg_load_fail++;
     free(rgba);
 }

@@ -173,10 +173,19 @@ void pc_plat_draw_flush(void);
 /* --- Textures (citro3d C3D_Tex) --- */
 /* Look up a cached texture by (key=source ptr, hash=content). NULL if absent. */
 void* pc_plat_tex_find(uint32_t key, uint32_t hash);
+/* Look up a cached texture by source, metadata, and content identity. */
+void* pc_plat_tex_find_ex(uint32_t key, uint32_t hash, int w, int h, uint32_t fmt,
+                          int tlut_name, uint32_t tlut_key, uint32_t tlut_hash);
 /* Tile linear RGBA8 (top-left origin) for PICA, build/cache a C3D_Tex, return
  * its handle (NULL on failure). wrap_s/wrap_t/filter use GX enum values. */
 void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
                          int w, int h, int wrap_s, int wrap_t, int filter);
+/* Tile linear RGBA8 (top-left origin) for PICA, build/cache a C3D_Tex, return
+ * its handle (NULL on failure). wrap_s/wrap_t/filter use GX enum values. */
+void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rgba,
+                            int w, int h, uint32_t fmt, int tlut_name,
+                            uint32_t tlut_key, uint32_t tlut_hash,
+                            int wrap_s, int wrap_t, int filter);
 
 #ifdef __cplusplus
 }

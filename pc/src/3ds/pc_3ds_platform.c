@@ -4,8 +4,14 @@
 #include <3ds.h>
 #include <citro3d.h>
 #include <string.h>
+#include <stdio.h>
 #include "pc_3ds_backend.h"
 #include "vshader_shbin.h"   /* generated: vshader_shbin[] + vshader_shbin_size */
+
+#define AC_LOG_PATH "sdmc:/ac_debug_log.txt"
+static FILE* s_log = NULL;
+static int s_log_frame = 0;
+#define AC_LOG(...) do { if (s_log) { fprintf(s_log, __VA_ARGS__); fflush(s_log); } } while(0)
 
 /* Profiling counters defined in pc_3ds_gx.c. */
 extern uint64_t g_perf_draw_ticks, g_perf_fb_ticks, g_perf_fe_ticks;
@@ -131,10 +137,21 @@ void pc_plat_draw_flush(void) {
 
 /* Cached texture: C3D_Tex plus the uv scale for pow2 padding (1.0 if the
  * source was already power-of-two). The draw handle points at one of these. */
-typedef struct { uint32_t key, hash; C3D_Tex tex; float uvs, uvt; int used; } PcTexEntry;
+typedef struct {
+    uint32_t key, hash;
+    int w, h;
+    uint32_t fmt;
+    int tlut_name;
+    uint32_t tlut_key, tlut_hash;
+    C3D_Tex tex;
+    float uvs, uvt;
+    int used;
+} PcTexEntry;
 
 void pc_plat_gfx_init(void) {
     gfxInitDefault();
+    s_log = fopen(AC_LOG_PATH, "w");
+    if (s_log) { fprintf(s_log, "=== AC 3DS debug log ===\n"); fflush(s_log); }
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 2);
     s_top = C3D_RenderTargetCreate(TOP_H, TOP_W, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
     C3D_RenderTargetSetOutput(s_top, GFX_TOP, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
@@ -200,6 +217,7 @@ void pc_plat_gfx_init(void) {
 }
 
 void pc_plat_gfx_shutdown(void) {
+    if (s_log) { fclose(s_log); s_log = NULL; }
     if (s_vring) { linearFree(s_vring); s_vring = NULL; }
     if (s_vbo) { linearFree(s_vbo); s_vbo = NULL; }
     shaderProgramFree(&s_program);
@@ -397,6 +415,8 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
     uint64_t _t0 = pc_plat_ticks();
     if (s_vring_used + count > VTX_RING_CAP) { g_perf_vring_overflow += count; return; }
 
+    AC_LOG("draw frame=%d count=%d prim=%d tex=%p\n", s_log_frame, count, prim, tex);
+
     /* Append into the single per-frame buffer; draw via 'first' offset so the
      * BufInfo never has to be re-bound per draw (it's set once in frame_begin). */
     int first = s_vring_used;
@@ -468,6 +488,17 @@ void* pc_plat_tex_find(uint32_t key, uint32_t hash) {
     return NULL;
 }
 
+void* pc_plat_tex_find_ex(uint32_t key, uint32_t hash, int w, int h, uint32_t fmt,
+                          int tlut_name, uint32_t tlut_key, uint32_t tlut_hash) {
+    for (int i = 0; i < s_texcache_n; i++)
+        if (s_texcache[i].used && s_texcache[i].key == key && s_texcache[i].hash == hash &&
+            s_texcache[i].w == w && s_texcache[i].h == h && s_texcache[i].fmt == fmt &&
+            s_texcache[i].tlut_name == tlut_name && s_texcache[i].tlut_key == tlut_key &&
+            s_texcache[i].tlut_hash == tlut_hash)
+            return &s_texcache[i];
+    return NULL;
+}
+
 static int next_pow2(int x) { int p = 8; while (p < x) p <<= 1; return p; }
 
 /* Linear RGBA8 (top-left origin, w x h) -> PICA 8x8-tiled, A,B,G,R byte order
@@ -492,13 +523,18 @@ static void tile_rgba(const u8* lin, u8* out, int w, int h, int pw, int ph) {
 
 void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
                          int w, int h, int wrap_s, int wrap_t, int filter) {
+    return pc_plat_tex_upload_ex(key, hash, rgba, w, h, 0, 0, 0, 0, wrap_s, wrap_t, filter);
+}
+
+void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rgba,
+                            int w, int h, uint32_t fmt, int tlut_name,
+                            uint32_t tlut_key, uint32_t tlut_hash,
+                            int wrap_s, int wrap_t, int filter) {
     if (w < 1 || h < 1 || w > 1024 || h > 1024) return NULL;
 
-    /* Pad non-power-of-two (and <8) dims up to the next pow2 for PICA. */
     int pw = next_pow2(w), ph = next_pow2(h);
     if (pw > 1024 || ph > 1024) return NULL;
 
-    /* Pick a cache slot (grow, then round-robin evict). */
     PcTexEntry* e;
     if (s_texcache_n < TEX_CACHE_N) {
         e = &s_texcache[s_texcache_n++];
@@ -509,8 +545,6 @@ void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
     }
     e->used = 0;
 
-    /* Allocate the texture (linear). On OOM, evict the oldest cached texture and
-     * retry so the current working set always fits whatever linear is free. */
     int guard = 0;
     while (!C3D_TexInit(&e->tex, (u16)pw, (u16)ph, GPU_RGBA8)) {
         int victim = -1;
@@ -521,7 +555,7 @@ void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
         if (victim < 0 || ++guard > TEX_CACHE_N) return NULL;
         C3D_TexDelete(&s_texcache[victim].tex);
         s_texcache[victim].used = 0;
-        s_texcache_rr = (victim + 1) % TEX_CACHE_N;
+        s_texcache_rr = (victim + 1) % s_texcache_n;
     }
 
     u8* tiled = (u8*)linearAlloc((size_t)pw * ph * 4);
@@ -537,9 +571,19 @@ void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
     C3D_TexSetWrap(&e->tex, gs, gt);
 
     e->key = key; e->hash = hash; e->used = 1;
+    e->w = w; e->h = h; e->fmt = fmt;
+    e->tlut_name = tlut_name; e->tlut_key = tlut_key; e->tlut_hash = tlut_hash;
     e->uvs = (float)w / (float)pw;
     e->uvt = (float)h / (float)ph;
-    return e;   /* handle is the entry (C3D_Tex + uv scale) */
+
+    s_st_projView_dirty = 1;
+    s_st_tex = NULL;
+    s_st_tex = (const void*)-1;
+
+    AC_LOG("upload frame=%d key=%x fmt=%u w=%d h=%d tlut=%d\n",
+           s_log_frame, (unsigned)key, (unsigned)fmt, w, h, tlut_name);
+
+    return e;
 }
 
 /* Per-draw depth + cull state (set from the GX backend before each draw). */
@@ -608,6 +652,7 @@ void pc_plat_set_cull(int mode) {
  * GPUCMD is safe between C3D_FrameBegin and C3D_FrameEnd. */
 void pc_plat_set_scissor(int left, int top, int wd, int ht) {
     pc_plat_draw_flush();
+    AC_LOG("scissor frame=%d l=%d t=%d w=%d h=%d\n", s_log_frame, left, top, wd, ht);
 
     /* Transform the four corners, then take the axis-aligned bounding box
      * in 3DS screen space. This handles the -90° rotation correctly and
@@ -660,6 +705,8 @@ void pc_plat_frame_begin(void) {
     s_vring_used = 0;
     g_perf_vring_overflow = 0;
     g_dbg_vcmin = 1.0f; g_dbg_vcmax = 0.0f; g_dbg_vc_n = 0;
+    s_log_frame++;
+    AC_LOG("--- FRAME %d START ---\n", s_log_frame);
 
     /* Invalidate the per-draw state cache: citro3d state is re-established each
      * frame, so the first draw must re-emit TEV/depth/cull/texture. */
@@ -696,4 +743,5 @@ void pc_plat_frame_end(void) {
     uint64_t _t0 = pc_plat_ticks();
     C3D_FrameEnd(0);
     g_perf_fe_ticks += pc_plat_ticks() - _t0;
+    AC_LOG("--- FRAME %d END ---\n", s_log_frame);
 }

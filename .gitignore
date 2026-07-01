@@ -46,3 +46,6 @@ temp/
 include/PR/
 include/gcc/
 include/compiler/gcc/stdlib.h
+*.AppImage
+*.3dsx
+*.elf
