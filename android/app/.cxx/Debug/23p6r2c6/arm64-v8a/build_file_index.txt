@@ -1,2 +1,0 @@
-/home/dia/github/ACGC-PC-Port/android/sdl2/CMakeLists.txt
-/home/dia/github/ACGC-PC-Port/pc/CMakeLists.txt
