@@ -219,9 +219,113 @@ static int   s_chan_enable[2]   = {0,0};
 static int   s_chan_mat_src[2]  = {0,0};
 static float s_mat_color[2][4]  = {{1,1,1,1},{1,1,1,1}};
 
+/* --- Per-frame batching diagnostics (reset in GXBegin frame setup) --- */
+int pc_gx_prim_draws[5];    /* draws by primitive: quads, tris, strips, fans, other */
+int pc_gx_merged_batches;   /* GXBegin calls absorbed into an open batch */
+int pc_gx_culled_draws;    /* batches skipped by whole-batch CPU frustum cull */
+int pc_gx_flush_reason[18]; /* 0-15 = dirty bit that broke the batch, 16 = GXBegin, 17 = viewport/scissor */
+
+/* Set when a flush actually broke a batch; the next state change claims it */
+static int s_flush_pending_attr = 0;
+
+/* Strip/fan → independent triangles at accumulation time. Strips/fans can
+ * never merge with an open batch (concatenating them would bridge geometry),
+ * so every one is its own draw call — and per-draw dispatch overhead is the
+ * measured bottleneck. Converting them to triangle lists makes them mergeable. */
+static int s_strip_convert = 1;
+static int s_conv_active = 0;       /* current begin is a strip/fan being converted */
+static int s_conv_is_fan = 0;
+static int s_conv_src_count = 0;    /* source vertices committed this begin */
+static int s_conv_src_expected = 0; /* expected source vertices */
+static PcPlatVtx s_conv_v0, s_conv_v1;
+
+/* Whole-batch CPU frustum cull: PC_NO_BATCH_CULL=1 disables. */
+static int s_batch_cull = 1;
+
+/* Commit g_gx.current_vertex into the batch. Converting batches buffer the
+ * first two source vertices, then emit one triangle per subsequent vertex
+ * (strip winding alternates; fans pivot on the first vertex). */
+static void pc_gx_commit_vertex(void) {
+    if (!s_conv_active) {
+        if (s_cap_n < CAP_MAX) {
+            s_cap[s_cap_n] = s_cur;
+            s_cap_n++;
+        }
+        return;
+    }
+    int i = s_conv_src_count++;
+    if (i == 0) { s_conv_v0 = s_cur; return; }
+    if (i == 1) { s_conv_v1 = s_cur; return; }
+    if (s_cap_n + 3 <= CAP_MAX) {
+        PcPlatVtx* dst = &s_cap[s_cap_n];
+        /* Strip triangle t = i-2 uses (v[t], v[t+1], v[t+2]); odd t swaps the
+         * first two to preserve winding. Fan always pivots on v0. */
+        if (s_conv_is_fan || (i & 1) == 0) {
+            dst[0] = s_conv_v0;
+            dst[1] = s_conv_v1;
+        } else {
+            dst[0] = s_conv_v1;
+            dst[1] = s_conv_v0;
+        }
+        dst[2] = s_cur;
+        s_cap_n += 3;
+    }
+    if (s_conv_is_fan) {
+        s_conv_v1 = s_cur;
+    } else {
+        s_conv_v0 = s_conv_v1;
+        s_conv_v1 = s_cur;
+    }
+}
+
 /* Resolve the GC colour channel (matC * clamp(ambient + diffuse)) into each
  * captured vertex's colour. Defined below, after the light statics. */
 static void resolve_channel(PcPlatVtx* v, int n);
+
+/* Whole-batch CPU frustum cull: object-space AABB of the batch, 8 corners
+ * through the exact transform the vertex shader applies (clip = P * MV * pos).
+ * If all corners are outside the same clip half-space, the whole convex hull
+ * is (the test is linear in homogeneous coords), so nothing rasterizes and
+ * the draw can be skipped entirely — each one saves the full draw dispatch cost. */
+static int pc_gx_batch_is_offscreen(int count) {
+    const PcPlatVtx* v = s_cap;
+    float mn[3], mx[3];
+    mn[0] = mx[0] = v[0].pos[0];
+    mn[1] = mx[1] = v[0].pos[1];
+    mn[2] = mx[2] = v[0].pos[2];
+    for (int i = 1; i < count; i++) {
+        for (int c = 0; c < 3; c++) {
+            float p = v[i].pos[c];
+            if (p < mn[c]) mn[c] = p;
+            if (p > mx[c]) mx[c] = p;
+        }
+    }
+    const float* mv = s_posmtx[s_cur_mtx];   /* row-major 4x4 */
+    const float* pr = s_proj;
+    int outside[6] = {0, 0, 0, 0, 0, 0};
+    for (int ci = 0; ci < 8; ci++) {
+        float ox = (ci & 1) ? mx[0] : mn[0];
+        float oy = (ci & 2) ? mx[1] : mn[1];
+        float oz = (ci & 4) ? mx[2] : mn[2];
+        float e0 = mv[0]*ox + mv[1]*oy + mv[2]*oz + mv[3];
+        float e1 = mv[4]*ox + mv[5]*oy + mv[6]*oz + mv[7];
+        float e2 = mv[8]*ox + mv[9]*oy + mv[10]*oz + mv[11];
+        float e3 = mv[12]*ox + mv[13]*oy + mv[14]*oz + mv[15];
+        float cx = pr[0]*e0 + pr[1]*e1 + pr[2]*e2 + pr[3]*e3;
+        float cy = pr[4]*e0 + pr[5]*e1 + pr[6]*e2 + pr[7]*e3;
+        float cz = pr[8]*e0 + pr[9]*e1 + pr[10]*e2 + pr[11]*e3;
+        float cw = pr[12]*e0 + pr[13]*e1 + pr[14]*e2 + pr[15]*e3;
+        if (cx < -cw) outside[0]++;
+        if (cx >  cw) outside[1]++;
+        if (cy < -cw) outside[2]++;
+        if (cy >  cw) outside[3]++;
+        if (cz < -cw) outside[4]++;
+        if (cz >  cw) outside[5]++;
+    }
+    for (int p = 0; p < 6; p++)
+        if (outside[p] == 8) return 1;
+    return 0;
+}
 
 static void gx_flush(void) {
     int n = s_cap_n;
@@ -242,6 +346,20 @@ static void gx_flush(void) {
         s_mtx_dirty = 0;
     }
 
+    /* Offscreen batch: skip the draw AND all state upload. Like frameskip,
+     * dirty stays set so the next surviving flush applies everything. */
+    if (s_batch_cull &&
+        (s_prim == GX_QUADS ||
+         s_prim == GX_TRIANGLES ||
+         s_prim == GX_TRIANGLESTRIP ||
+         s_prim == GX_TRIANGLEFAN) &&
+        pc_gx_batch_is_offscreen(n)) {
+        pc_gx_culled_draws++;
+        s_flush_pending_attr = 1;
+        g_perf_flush_ticks += pc_plat_ticks() - _t0;
+        return;
+    }
+
     /* Apply this material's depth + cull + alpha-test + scissor state. */
     pc_plat_set_depth(s_z_enable, s_z_func, s_z_write);
     pc_plat_set_cull(s_cull);
@@ -256,6 +374,13 @@ static void gx_flush(void) {
     const void* tex = pc_3ds_active_texture();
     extern int g_dbg_draw_tex, g_dbg_draw_notex;
     if (tex) g_dbg_draw_tex++; else g_dbg_draw_notex++;
+
+    /* Track primitive type for PERF output */
+    if (s_prim == GX_QUADS) pc_gx_prim_draws[0]++;
+    else if (s_prim == GX_TRIANGLES) pc_gx_prim_draws[1]++;
+    else if (s_prim == GX_TRIANGLESTRIP) pc_gx_prim_draws[2]++;
+    else if (s_prim == GX_TRIANGLEFAN) pc_gx_prim_draws[3]++;
+    else pc_gx_prim_draws[4]++;
 
     /* Resolve the GC colour channel into the per-vertex RASC the TEV samples
      * (matC from REG/VTX, lit by ambient + per-light diffuse). */
@@ -277,6 +402,8 @@ static void gx_flush(void) {
         g_perf_tev_ticks += pc_plat_ticks() - _tt;
     }
 
+    /* After strip/fan conversion, all primitives are drawn as triangles.
+     * Quads are still expanded separately for correct index order. */
     if (s_prim == GX_QUADS) {
         int tn = 0;
         for (int q = 0; q + 4 <= n; q += 4) {
@@ -288,24 +415,20 @@ static void gx_flush(void) {
             s_exp[tn++] = s_cap[q+3];
         }
         pc_plat_draw_verts(s_exp, tn, PC_PRIM_TRIANGLES, s_pv_cache, tex);
-    } else if (s_prim == GX_TRIANGLES) {
+    } else {
+        /* Strips/fans have been converted to triangles at accumulation time */
         pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIANGLES, s_pv_cache, tex);
-    } else if (s_prim == GX_TRIANGLESTRIP) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRISTRIP, s_pv_cache, tex);
-    } else if (s_prim == GX_TRIANGLEFAN) {
-        pc_plat_draw_verts(s_cap, n, PC_PRIM_TRIFAN, s_pv_cache, tex);
     }
     /* GX_LINES / GX_POINTS: not drawn during bring-up. */
     g_perf_verts_drawn += n;
+    s_flush_pending_attr = 1;
     g_perf_flush_ticks += pc_plat_ticks() - _t0;
     g_perf_flush_calls++;
 }
 
 static void commit_pending(void) {
-    if (s_pending && s_cap_n < CAP_MAX) {
-        s_cap[s_cap_n] = s_cur;
-        s_cap_n++;
-    }
+    if (s_pending)
+        pc_gx_commit_vertex();
     s_pending = 0;
 }
 
@@ -316,22 +439,57 @@ static void commit_and_flush(void) {
 }
 
 /* emu64 omits GXEnd() — flush when the expected vertex count is reached so the
- * batch renders with the state it was built with, not later state changes. */
+ * batch renders with the state it was built with, not later state changes.
+ * Converting batches complete on their SOURCE vertex count: emitted count
+ * stays below expected_vertex_count until the last source vertex arrives. */
 static void flush_if_complete(void) {
-    if (!s_in_begin || s_expected <= 0) return;
-    int submitted = s_cap_n + (s_pending ? 1 : 0);
-    if (submitted < s_expected) return;
+    if (!s_in_begin) return;
+    int pend = s_pending ? 1 : 0;
+    if (s_conv_active) {
+        if (s_conv_src_expected <= 0) return;
+        if (s_conv_src_count + pend < s_conv_src_expected) return;
+    } else {
+        if (s_expected <= 0) return;
+        if (s_cap_n + pend < s_expected) return;
+    }
     commit_and_flush();
 }
 
 void GXBegin(u32 primitive, u32 vtxfmt, u16 nverts) {
     (void)vtxfmt;
     commit_and_flush();              /* flush previous batch if GXEnd was omitted */
+
+    if (s_flush_pending_attr) {
+        pc_gx_flush_reason[16]++;    /* batch broken by GXBegin (prim/fmt change) */
+        s_flush_pending_attr = 0;
+    }
+
     s_prim = primitive;
     s_expected = nverts;
     s_cap_n = 0;
     s_in_begin = 1;
     s_pending = 0;
+
+    /* Strip/fan conversion: the batch is built as a triangle list from the
+     * start, so it merges like one. expected_vertex_count tracks EMITTED
+     * vertices (3 per triangle); completion is tracked on source vertices. */
+    int conv = 0, conv_fan = 0;
+    u32 eff_prim = primitive;
+    int emit_count = nverts;
+    if (s_strip_convert &&
+        (primitive == GX_TRIANGLESTRIP || primitive == GX_TRIANGLEFAN)) {
+        conv = 1;
+        conv_fan = (primitive == GX_TRIANGLEFAN);
+        eff_prim = GX_TRIANGLES;
+        emit_count = (nverts >= 3) ? ((int)nverts - 2) * 3 : 0;
+    }
+    s_prim = eff_prim;
+    s_expected = emit_count;
+    s_conv_active = conv;
+    s_conv_is_fan = conv_fan;
+    s_conv_src_count = 0;
+    s_conv_src_expected = nverts;
+
     s_cur.color[0] = s_cur.color[1] = s_cur.color[2] = s_cur.color[3] = 1.0f;
 }
 
@@ -339,7 +497,8 @@ void GXEnd(void) { commit_and_flush(); }
 
 void GXPosition3f32(float x, float y, float z) {
     /* Deferred commit: a new position commits the previously-built vertex. */
-    if (s_pending && s_cap_n < CAP_MAX) s_cap[s_cap_n++] = s_cur;
+    if (s_pending)
+        pc_gx_commit_vertex();
     s_cur.pos[0] = x; s_cur.pos[1] = y; s_cur.pos[2] = z;
     s_cur.uv[0] = 0.0f; s_cur.uv[1] = 0.0f;   /* carry color, reset texcoord */
     s_pending = 1;
@@ -452,6 +611,10 @@ void GXSetBlendMode(u32 type, u32 src_factor, u32 dst_factor, u32 op) {
 /* ------------------------------------------------------------------ */
 void GXSetScissor(u32 left, u32 top, u32 wd, u32 ht) {
     flush_if_complete();
+    if (s_flush_pending_attr) {
+        pc_gx_flush_reason[17]++;
+        s_flush_pending_attr = 0;
+    }
     if ((int)left != s_sc_left || (int)top != s_sc_top ||
         (int)wd  != s_sc_wd   || (int)ht  != s_sc_ht) {
         s_sc_left = (int)left; s_sc_top = (int)top;
@@ -465,6 +628,10 @@ void GXSetScissorBoxOffset(s32 x, s32 y) { (void)x; (void)y; }
 void GXSetViewport(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
     (void)nearz; (void)farz;
     flush_if_complete();
+    if (s_flush_pending_attr) {
+        pc_gx_flush_reason[17]++;
+        s_flush_pending_attr = 0;
+    }
     int ix = (int)left, iy = (int)top, iw = (int)wd, ih = (int)ht;
     if (ix != s_vp_x || iy != s_vp_y || iw != s_vp_w || ih != s_vp_h) {
         s_vp_x = ix; s_vp_y = iy; s_vp_w = iw; s_vp_h = ih;
@@ -821,13 +988,17 @@ void VIWaitForRetrace(void) {
          * (spans draw/tev/flush). High => draw-call-bound => batching pays. */
         extern uint64_t g_perf_drawcall_ticks;
         unsigned pct_dc  = total ? (unsigned)(g_perf_drawcall_ticks * 100ULL / total) : 0;
-        printf("[PERF] draw=%u%%(%dx) flush=%u%% light=%u%% tev=%u%% fb=%u%% fe=%u%% vtx=%d ovf=%d\n"
-               "      | tex=%d notex=%d | load ok=%d cache=%d fail=%d skip=%d\n",
-               pct_d, g_perf_draw_calls,
-               pct_fl, pct_lt, pct_tt, pct_fb, pct_fe,
-               g_perf_verts_drawn, g_perf_vring_overflow,
-               g_dbg_draw_tex, g_dbg_draw_notex, g_dbg_load_ok, g_dbg_load_cached,
-               g_dbg_load_fail, g_dbg_load_skip);
+printf("[PERF] draw=%u%%(%dx) flush=%u%% light=%u%% tev=%u%% fb=%u%% fe=%u%% vtx=%d ovf=%d\n"
+                "      | tex=%d notex=%d | load ok=%d cache=%d fail=%d skip=%d\n"
+                "      | draws: q=%d t=%d s=%d f=%d o=%d merged=%d culled=%d\n",
+                pct_d, g_perf_draw_calls,
+                pct_fl, pct_lt, pct_tt, pct_fb, pct_fe,
+                g_perf_verts_drawn, g_perf_vring_overflow,
+                g_dbg_draw_tex, g_dbg_draw_notex, g_dbg_load_ok, g_dbg_load_cached,
+                g_dbg_load_fail, g_dbg_load_skip,
+                pc_gx_prim_draws[0], pc_gx_prim_draws[1], pc_gx_prim_draws[2],
+                pc_gx_prim_draws[3], pc_gx_prim_draws[4],
+                pc_gx_merged_batches, pc_gx_culled_draws);
         /* also write to SD so it can be read off-device for diagnosis */
         FILE* pf = fopen("sdmc:/perf.txt", "w");
         if (pf) {
@@ -835,23 +1006,29 @@ void VIWaitForRetrace(void) {
             fprintf(pf, "draws=%d verts=%d ovf=%d | tex=%d notex=%d | "
                         "load ok=%d cache=%d fail=%d skip=%d unkfmt=%d | "
                         "draw%%=%u flush%%=%u light%%=%u tev%%=%u fb%%=%u fe%%=%u dc%%=%u | "
-                        "vcol min=%.3f max=%.3f n=%d\n",
+                        "vcol min=%.3f max=%.3f n=%d merged=%d culled=%d\n",
                     g_perf_draw_calls, g_perf_verts_drawn, g_perf_vring_overflow,
                     g_dbg_draw_tex, g_dbg_draw_notex,
                     g_dbg_load_ok, g_dbg_load_cached, g_dbg_load_fail, g_dbg_load_skip, g_dbg_load_unkfmt,
                     pct_d, pct_fl, pct_lt, pct_tt, pct_fb, pct_fe, pct_dc,
-                    g_dbg_vcmin, g_dbg_vcmax, g_dbg_vc_n);
+                    g_dbg_vcmin, g_dbg_vcmax, g_dbg_vc_n,
+                    pc_gx_merged_batches, pc_gx_culled_draws);
             fclose(pf);
         }
-        g_perf_flush_ticks = g_perf_draw_ticks = 0;
-        g_perf_light_ticks = g_perf_tev_ticks = g_perf_drawcall_ticks = 0;
-        g_perf_fb_ticks = g_perf_fe_ticks = 0;
-        g_perf_flush_calls = g_perf_draw_calls = 0;
-        g_perf_light_calls = 0;
-        g_perf_verts_drawn = 0;
-        g_dbg_draw_tex = g_dbg_draw_notex = 0;
-        g_dbg_load_ok = g_dbg_load_fail = g_dbg_load_skip = 0;
-        g_dbg_load_cached = g_dbg_load_unkfmt = 0;
+g_perf_flush_ticks = g_perf_draw_ticks = 0;
+         g_perf_light_ticks = g_perf_tev_ticks = g_perf_drawcall_ticks = 0;
+         g_perf_fb_ticks = g_perf_fe_ticks = 0;
+         g_perf_flush_calls = g_perf_draw_calls = 0;
+         g_perf_light_calls = 0;
+         g_perf_verts_drawn = 0;
+         g_dbg_draw_tex = g_dbg_draw_notex = 0;
+         g_dbg_load_ok = g_dbg_load_fail = g_dbg_load_skip = 0;
+         g_dbg_load_cached = g_dbg_load_unkfmt = 0;
+         memset(pc_gx_prim_draws, 0, sizeof(pc_gx_prim_draws));
+         memset(pc_gx_flush_reason, 0, sizeof(pc_gx_flush_reason));
+         pc_gx_merged_batches = 0;
+         pc_gx_culled_draws = 0;
+         s_flush_pending_attr = 0;
     }
 }
 

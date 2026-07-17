@@ -467,6 +467,7 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
     /* Merge contiguous same-state GX_TRIANGLES batches into one draw. */
     if (s_batch_active && gp == s_batch_gp && gp == GPU_TRIANGLES) {
         s_batch_count += count;
+        pc_gx_merged_batches++;
     } else {
         pc_plat_draw_flush();
         s_batch_first = first; s_batch_count = count; s_batch_gp = gp; s_batch_active = 1;
