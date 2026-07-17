@@ -4,14 +4,10 @@
  * (name-only matching), so real typed call sites are satisfied and args are
  * ignored. Replaced by real backends per 3ds/PORTING.md. */
 int GXAbortFrame(void) { return 0; }
-int GXBeginDisplayList(void) { return 0; }
-int GXCallDisplayList(void) { return 0; }
 int GXClearVtxDesc(void) { return 0; }
 int GXCopyDisp(void) { return 0; }
-int GXCopyTex(void) { return 0; }
 int GXDrawDone(void) { return 0; }
 int GXEnableTexOffsets(void) { return 0; }
-int GXEndDisplayList(void) { return 0; }
 int GXFlush(void) { return 0; }
 int GXGetGPStatus(void) { return 0; }
 int GXInit(void) { return 0; }
@@ -27,7 +23,6 @@ int GXSetClipMode(void) { return 0; }
 int GXSetColorUpdate(void) { return 0; }
 int GXSetCoPlanar(void) { return 0; }
 int GXSetCopyClamp(void) { return 0; }
-int GXSetCopyFilter(void) { return 0; }
 int GXSetCurrentGXThread(void) { return 0; }
 int GXSetDispCopyDst(void) { return 0; }
 int GXSetDispCopyGamma(void) { return 0; }
@@ -52,8 +47,6 @@ int GXSetVtxAttrFmt(void) { return 0; }
 int GXSetVtxDesc(void) { return 0; }
 int GXSetZCompLoc(void) { return 0; }
 int GXSetZTexture(void) { return 0; }
-int GXSetTexCopySrc(void) { return 0; }
-int GXSetTexCopyDst(void) { return 0; }
 int GXSetTevSwapMode(void) { return 0; }
 int GXSetTevSwapModeTable(void) { return 0; }
 int GXSetTevDirect(void) { return 0; }

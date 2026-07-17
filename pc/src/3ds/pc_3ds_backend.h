@@ -187,6 +187,13 @@ void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rg
                             uint32_t tlut_key, uint32_t tlut_hash,
                             int wrap_s, int wrap_t, int filter);
 
+/* EFB snapshot (GXCopyTex): copy the current top-screen render target into a
+ * cached texture keyed by 'dest' (typically &prbuf). GXLoadTexObj checks this
+ * before decoding RAM as a GC texture — used for submenu/keyboard backgrounds. */
+void   pc_plat_efb_capture_to(void* dest);
+void*  pc_plat_efb_capture_find(uint32_t dest_ptr);
+void   pc_plat_efb_capture_cleanup(void);
+
 #ifdef __cplusplus
 }
 #endif

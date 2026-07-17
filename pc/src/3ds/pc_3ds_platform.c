@@ -217,6 +217,7 @@ void pc_plat_gfx_init(void) {
 }
 
 void pc_plat_gfx_shutdown(void) {
+    pc_plat_efb_capture_cleanup();
     if (s_log) { fclose(s_log); s_log = NULL; }
     if (s_vring) { linearFree(s_vring); s_vring = NULL; }
     if (s_vbo) { linearFree(s_vbo); s_vbo = NULL; }
@@ -584,6 +585,73 @@ void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rg
            s_log_frame, (unsigned)key, (unsigned)fmt, w, h, tlut_name);
 
     return e;
+}
+
+/* --- EFB capture (GXCopyTex -> submenu prerender backgrounds) --- */
+#define EFB_CAPTURE_MAX 4
+typedef struct { uint32_t dest_ptr; void* tex; } PcEfbCapture;
+static PcEfbCapture s_efb_cap[EFB_CAPTURE_MAX];
+static int s_efb_cap_n = 0;
+
+void pc_plat_efb_capture_cleanup(void) {
+    s_efb_cap_n = 0;
+}
+
+void* pc_plat_efb_capture_find(uint32_t dest_ptr) {
+    for (int i = 0; i < s_efb_cap_n; i++)
+        if (s_efb_cap[i].dest_ptr == dest_ptr)
+            return s_efb_cap[i].tex;
+    return NULL;
+}
+
+static void efb_capture_store(uint32_t dest_ptr, void* tex) {
+    for (int i = 0; i < s_efb_cap_n; i++) {
+        if (s_efb_cap[i].dest_ptr == dest_ptr) {
+            s_efb_cap[i].tex = tex;
+            return;
+        }
+    }
+    if (s_efb_cap_n < EFB_CAPTURE_MAX) {
+        s_efb_cap[s_efb_cap_n].dest_ptr = dest_ptr;
+        s_efb_cap[s_efb_cap_n].tex = tex;
+        s_efb_cap_n++;
+    }
+}
+
+void pc_plat_efb_capture_to(void* dest) {
+    if (!s_top || !dest) return;
+
+    pc_plat_draw_flush();
+
+    int fw = (int)s_top->frameBuf.width;
+    int fh = (int)s_top->frameBuf.height;
+    if (fw <= 0 || fh <= 0) return;
+
+    size_t rgba_size = (size_t)fw * (size_t)fh * 4;
+    u8* linear = (u8*)linearAlloc(rgba_size);
+    if (!linear) return;
+
+    u32 xfer = GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |
+               GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
+               GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8) |
+               GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO);
+
+    C3D_SyncDisplayTransfer((u32*)s_top->frameBuf.colorBuf, GX_BUFFER_DIM(fw, fh),
+                            (u32*)linear, GX_BUFFER_DIM(fw, fh), xfer);
+    gspWaitForPPF();
+
+    AC_LOG("efb_capture: fw=%d fh=%d linear[0]=%02x%02x%02x%02x\n",
+           fw, fh, linear[0], linear[1], linear[2], linear[3]);
+
+    uint32_t key = (uint32_t)(uintptr_t)dest;
+    uint32_t hash = 0;
+    for (size_t i = 0; i < rgba_size; i += 512)
+        hash = hash * 31u + linear[i];
+
+    void* tex = pc_plat_tex_upload(key, hash, linear, fw, fh, 0, 0, 1);
+    linearFree(linear);
+    if (tex)
+        efb_capture_store(key, tex);
 }
 
 /* Per-draw depth + cull state (set from the GX backend before each draw). */

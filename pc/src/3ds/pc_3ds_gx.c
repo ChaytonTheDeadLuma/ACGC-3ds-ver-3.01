@@ -856,3 +856,156 @@ void VIWaitForRetrace(void) {
 }
 
 u32 VIGetRetraceCount(void) { return s_retrace_count; }
+
+/* ------------------------------------------------------------------ */
+/* EFB copy + GX display lists (submenu prerender / keyboard bg)       */
+/* ------------------------------------------------------------------ */
+typedef struct {
+    int active;
+    u8* buf;
+    u32 size;
+    u32 off;
+    int overflow;
+} PcGxDlState;
+
+static PcGxDlState s_gx_dl = {0};
+static u16 s_tex_copy_src[4] = {0, 0, 640, 480};
+static u16 s_tex_copy_dst[2] = {640, 480};
+static u32 s_tex_copy_fmt = 0;
+
+enum {
+    PCGX_DL_OP_TEXCOPY_SRC = 0x1001,
+    PCGX_DL_OP_TEXCOPY_DST = 0x1002,
+    PCGX_DL_OP_COPY_FILTER = 0x1003,
+    PCGX_DL_OP_COPY_TEX    = 0x1004,
+};
+
+static void gx_dl_write(const void* data, u32 len) {
+    if (!s_gx_dl.active || s_gx_dl.overflow) return;
+    if (s_gx_dl.off + len > s_gx_dl.size) { s_gx_dl.overflow = 1; return; }
+    memcpy(s_gx_dl.buf + s_gx_dl.off, data, len);
+    s_gx_dl.off += len;
+}
+
+static void gx_copy_tex_execute(void* dest, int clear) {
+    (void)clear;
+    (void)s_tex_copy_fmt;
+    (void)s_tex_copy_dst;
+    if (!dest) return;
+    if (s_tex_copy_src[2] <= 0 || s_tex_copy_src[3] <= 0) return;
+    commit_and_flush();
+    pc_plat_efb_capture_to(dest);
+}
+
+void GXSetTexCopySrc(u16 left, u16 top, u16 wd, u16 ht) {
+    if (s_gx_dl.active) {
+        u32 pkt[5] = { PCGX_DL_OP_TEXCOPY_SRC, left, top, wd, ht };
+        gx_dl_write(pkt, sizeof(pkt));
+        return;
+    }
+    s_tex_copy_src[0] = left;
+    s_tex_copy_src[1] = top;
+    s_tex_copy_src[2] = wd;
+    s_tex_copy_src[3] = ht;
+}
+
+void GXSetTexCopyDst(u16 wd, u16 ht, u32 fmt, int mipmap) {
+    if (s_gx_dl.active) {
+        u32 pkt[5] = { PCGX_DL_OP_TEXCOPY_DST, wd, ht, fmt, mipmap ? 1u : 0u };
+        gx_dl_write(pkt, sizeof(pkt));
+        return;
+    }
+    s_tex_copy_dst[0] = wd;
+    s_tex_copy_dst[1] = ht;
+    s_tex_copy_fmt = fmt;
+    (void)mipmap;
+}
+
+void GXSetCopyFilter(int aa, const u8* pattern, int vf, const u8* vfilter) {
+    if (s_gx_dl.active) {
+        u32 op = PCGX_DL_OP_COPY_FILTER;
+        gx_dl_write(&op, sizeof(op));
+        return;
+    }
+    (void)aa; (void)pattern; (void)vf; (void)vfilter;
+}
+
+void GXCopyTex(void* dest, int clear) {
+    if (s_gx_dl.active) {
+        u32 op = PCGX_DL_OP_COPY_TEX;
+        u64 dest64 = (u64)(uintptr_t)dest;
+        u32 clr = clear ? 1u : 0u;
+        gx_dl_write(&op, sizeof(op));
+        gx_dl_write(&dest64, sizeof(dest64));
+        gx_dl_write(&clr, sizeof(clr));
+        return;
+    }
+    gx_copy_tex_execute(dest, clear);
+}
+
+void GXBeginDisplayList(void* list, u32 size) {
+    s_gx_dl.active = 1;
+    s_gx_dl.buf = (u8*)list;
+    s_gx_dl.size = size;
+    s_gx_dl.off = 0;
+    s_gx_dl.overflow = 0;
+}
+
+u32 GXEndDisplayList(void) {
+    u32 nbytes = 0;
+    if (s_gx_dl.active && !s_gx_dl.overflow)
+        nbytes = s_gx_dl.off;
+    s_gx_dl.active = 0;
+    s_gx_dl.buf = NULL;
+    s_gx_dl.size = 0;
+    s_gx_dl.off = 0;
+    s_gx_dl.overflow = 0;
+    return nbytes;
+}
+
+void GXCallDisplayList(void* list, u32 nbytes) {
+    if (!list || nbytes == 0) return;
+
+    const u8* p = (const u8*)list;
+    u32 off = 0;
+
+    while (off + sizeof(u32) <= nbytes) {
+        u32 op = 0;
+        memcpy(&op, p + off, sizeof(op));
+        off += sizeof(op);
+
+        switch (op) {
+        case PCGX_DL_OP_TEXCOPY_SRC: {
+            u32 v[4];
+            if (off + sizeof(v) > nbytes) return;
+            memcpy(v, p + off, sizeof(v));
+            off += sizeof(v);
+            GXSetTexCopySrc((u16)v[0], (u16)v[1], (u16)v[2], (u16)v[3]);
+            break;
+        }
+        case PCGX_DL_OP_TEXCOPY_DST: {
+            u32 v[4];
+            if (off + sizeof(v) > nbytes) return;
+            memcpy(v, p + off, sizeof(v));
+            off += sizeof(v);
+            GXSetTexCopyDst((u16)v[0], (u16)v[1], v[2], (int)v[3]);
+            break;
+        }
+        case PCGX_DL_OP_COPY_FILTER:
+            break;
+        case PCGX_DL_OP_COPY_TEX: {
+            u64 dest64 = 0;
+            u32 clr = 0;
+            if (off + sizeof(dest64) + sizeof(clr) > nbytes) return;
+            memcpy(&dest64, p + off, sizeof(dest64));
+            off += sizeof(dest64);
+            memcpy(&clr, p + off, sizeof(clr));
+            off += sizeof(clr);
+            gx_copy_tex_execute((void*)(uintptr_t)dest64, (int)clr);
+            break;
+        }
+        default:
+            return;
+        }
+    }
+}

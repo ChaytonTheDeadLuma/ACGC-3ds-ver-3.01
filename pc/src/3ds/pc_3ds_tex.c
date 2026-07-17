@@ -314,6 +314,12 @@ void GXLoadTexObj(void* obj, u32 id) {
     u32 key  = o[TEXOBJ_IMAGE_PTR];
     u32 hash = tex_hash(img, w, h, fmt) ^ (pal_hash * 2654435761u);
 
+    /* EFB snapshot bypass (prbuf submenu backgrounds from GXCopyTex). */
+    {
+        void* efb = pc_plat_efb_capture_find(key);
+        if (efb) { s_tex_for_map[id] = efb; g_dbg_load_cached++; return; }
+    }
+
     /* Cache hit: bind existing C3D_Tex. */
     void* cached = pc_plat_tex_find_ex(key, hash, w, h, fmt, tlut_name, tlut_key, pal_hash);
     if (cached) { s_tex_for_map[id] = cached; g_dbg_load_cached++; return; }
