@@ -196,20 +196,20 @@ static void aFD_SetActorPosition(ACTOR* actorx, GAME_PLAY* play) {
 
 static void aFD_PrepareFieldDraw(ACTOR* actorx, GAME* game) {
     /*
-      6 7 8
-      3 4 5
-      0 1 2
-    */
+      5 1 6
+      3 0 4
+      7 2 8
+     */
     static aFD_offset_c draw_block_offset_table[] = {
-        { -1, 1 },  // bot-left
-        { 0, 1 },   // bot
-        { 1, 1 },   // bot-right
-        { -1, 0 },  // left
-        { 0, 0 },   // current
-        { 1, 0 },   // right
-        { -1, -1 }, // top-left
-        { 0, -1 },  // top
-        { 1, -1 },  // top-right
+        { 0, 0 },   // current     (0)
+        { 0, -1 },  // top         (1)
+        { 0, 1 },   // bot         (2)
+        { -1, 0 },  // left        (3)
+        { 1, 0 },   // right       (4)
+        { -1, -1 }, // top-left    (5)
+        { 1, -1 },  // top-right   (6)
+        { -1, 1 },  // bot-left    (7)
+        { 1, 1 },   // bot-right   (8)
     };
 
     GAME_PLAY* play = (GAME_PLAY*)game;
@@ -224,7 +224,11 @@ static void aFD_PrepareFieldDraw(ACTOR* actorx, GAME* game) {
     mFI_Wpos2BlockNum(&bx, &bz, player->actor_class.world.position);
     aFD_SetActorPosition(actorx, play);
 
-    for (i = 0; i < aFD_BLOCK_DRAW_NUM; i++) {
+    int block_draw_num = aFD_BLOCK_DRAW_NUM;
+#ifdef PC_PLATFORM_3DS
+    block_draw_num = 5;
+#endif
+    for (i = 0; i < block_draw_num; i++) {
         block->bx = bx + draw_block_offset_table[i].offset_x;
         block->bz = bz + draw_block_offset_table[i].offset_z;
         mFI_BkNum2WposXZ(&block->wpos.x, &block->wpos.z, block->bx, block->bz);
@@ -536,7 +540,11 @@ static void Bg_Draw_Actor_draw(ACTOR* actorx, GAME* game) {
 
     CLOSE_DISP(game->graph);
 
-    for (i = 0; i < aFD_BLOCK_DRAW_NUM; i++) {
+    int block_draw_num = aFD_BLOCK_DRAW_NUM;
+#ifdef PC_PLATFORM_3DS
+    block_draw_num = 5;
+#endif
+    for (i = 0; i < block_draw_num; i++) {
         aFD_DrawBlock(block, actorx, game);
         block++;
     }

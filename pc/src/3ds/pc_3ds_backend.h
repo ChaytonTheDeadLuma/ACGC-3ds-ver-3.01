@@ -64,13 +64,9 @@ typedef struct {
 
 extern GxLightState g_gx_light;
 
-/* --- Batch diagnostics (set by gx_flush, consumed by platform layer) --- */
-extern int pc_gx_prim_draws[5];    /* draws by primitive: quads, tris, strips, fans, other */
-extern int pc_gx_merged_batches;   /* GXBegin calls absorbed into an open batch */
-extern int pc_gx_culled_draws;     /* batches skipped by whole-batch CPU frustum cull */
-
-/* Notify the GX layer that a state change caused a flush (call before pc_plat_draw_flush) */
-void pc_plat_set_flush_reason(int reason_idx);
+/* Per-frame profiling flag: set to 1 on dump frames so tick reads only fire
+ * ~1/second instead of every frame. */
+extern int g_perf_enabled;
 
 /* --- Captured GX geometry --- */
 /* Vertex layout the Picasso shader expects
@@ -144,9 +140,6 @@ void pc_plat_set_tev(const PcTevState* tev);
 /* Configure PICA hardware lighting from the current GX lighting state
  * (reads the g_gx_light global populated by pc_3ds_gx.c). */
 void pc_plat_apply_gx_lights(void);
-
-/* Notify the GX layer that a state change caused a flush (call before pc_plat_draw_flush) */
-void pc_plat_set_flush_reason(int reason_idx);
 
 /* Per-draw render state (the game sets these per material via GXSetZMode /
  * GXSetCullMode / GXSetAlphaCompare). Apply before the next pc_plat_draw_verts. */

@@ -468,6 +468,27 @@ set_source_files_properties(${PC_CXX_SOURCES}
     PROPERTIES COMPILE_OPTIONS "-O3;-Wall;-Wextra;${PC_WARN_SUPPRESS};-fpermissive"
 )
 
+# 3DS GX backend (geometry capture + transform + frustum culling): the per-frame
+# hot path on the 3DS just as pc_gx.c is on desktop. Keep -O3 for tight vertex
+# loops (strip/fan conversion, per-vertex colour resolve, matrix multiply).
+if(PC_PLATFORM_3DS)
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_gx.c
+        PROPERTIES COMPILE_OPTIONS "-O3;-std=gnu11;-Wall;-Wextra;${PC_WARN_SUPPRESS}"
+    )
+    # 3DS texture upload + PICA tiling: equivalent of pc_gx_texture.c on desktop.
+    # The tile_rgba inner loop is the hottest code path on new-area loads.
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_tex.c
+        PROPERTIES COMPILE_OPTIONS "-O3;-std=gnu11;-Wall;-Wextra;${PC_WARN_SUPPRESS}"
+    )
+    # 3DS platform layer: draw dispatch, ring-buffer memcpy, batch merging.
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_platform.c
+        PROPERTIES COMPILE_OPTIONS "-O3;-std=gnu11;-Wall;-Wextra;${PC_WARN_SUPPRESS}"
+    )
+endif()
+
 # =============================================================================
 # Windows resource file (sets process name in Task Manager)
 # =============================================================================

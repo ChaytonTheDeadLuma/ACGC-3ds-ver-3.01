@@ -17,6 +17,7 @@ static int s_log_frame = 0;
 extern uint64_t g_perf_draw_ticks, g_perf_fb_ticks, g_perf_fe_ticks;
 extern uint64_t g_perf_drawcall_ticks;
 extern int      g_perf_draw_calls;
+extern int      pc_gx_merged_batches;
 
 /* GX lighting state (populated by pc_3ds_gx.c, consumed by pc_plat_apply_gx_lights). */
 GxLightState g_gx_light = {0};
@@ -127,9 +128,7 @@ static GPU_Primitive_t s_batch_gp = GPU_TRIANGLES;
 
 void pc_plat_draw_flush(void) {
     if (s_batch_active) {
-        uint64_t _t = pc_plat_ticks();
         C3D_DrawArrays(s_batch_gp, s_batch_first, s_batch_count);
-        g_perf_drawcall_ticks += pc_plat_ticks() - _t;
         s_batch_active = 0;
         g_perf_draw_calls++;
     }
@@ -413,10 +412,7 @@ void pc_plat_set_tev(const PcTevState* tev) {
 void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
                         const float* m, const void* tex) {
     if (count <= 0 || !s_vring) return;
-    uint64_t _t0 = pc_plat_ticks();
     if (s_vring_used + count > VTX_RING_CAP) { g_perf_vring_overflow += count; return; }
-
-    AC_LOG("draw frame=%d count=%d prim=%d tex=%p\n", s_log_frame, count, prim, tex);
 
     /* Append into the single per-frame buffer; draw via 'first' offset so the
      * BufInfo never has to be re-bound per draw (it's set once in frame_begin). */
@@ -464,17 +460,40 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
         }
     }
 
-    /* Merge contiguous same-state GX_TRIANGLES batches into one draw. */
-    if (s_batch_active && gp == s_batch_gp && gp == GPU_TRIANGLES) {
-        s_batch_count += count;
-        pc_gx_merged_batches++;
-    } else {
+    /* Merge consecutive same-state batches into one C3D_DrawArrays.
+     * Triangles: extend the vertex count (already contiguous in the ring).
+     * Strips: insert degenerate vertices between them to keep winding;
+     *   - prev even vertex count → 2 degenerates (4 degenerate tris)
+     *   - prev odd  vertex count → 3 degenerates (5 degenerate tris)
+     * The GPU discards zero-area triangles, strip continues correctly. */
+    int merged = 0;
+    if (s_batch_active && gp == s_batch_gp) {
+        if (gp == GPU_TRIANGLES) {
+            s_batch_count += count;
+            pc_gx_merged_batches++;
+            merged = 1;
+        } else if (gp == GPU_TRIANGLE_STRIP) {
+            int extra = 2 + (s_batch_count & 1);  /* 2 (even) or 3 (odd) */
+            if (first + extra + count <= VTX_RING_CAP) {
+                memmove(s_vring + first + extra, s_vring + first,
+                        (size_t)count * sizeof(PlatVtx));
+                s_vring[first]   = s_vring[first - 1];            /* repeat last of prev */
+                s_vring[first+1] = s_vring[first + extra];        /* repeat first of curr */
+                if (extra == 3)
+                    s_vring[first+2] = s_vring[first + extra];    /* repeat first again */
+                s_batch_count += extra + count;
+                s_vring_used += extra;
+                pc_gx_merged_batches++;
+                merged = 1;
+            }
+        }
+    }
+    if (!merged) {
         pc_plat_draw_flush();
         s_batch_first = first; s_batch_count = count; s_batch_gp = gp; s_batch_active = 1;
     }
 
     s_vring_used += count;
-    g_perf_draw_ticks += pc_plat_ticks() - _t0;
 }
 
 /* --- Texture cache + PICA tiling --- */
@@ -788,9 +807,7 @@ void pc_plat_frame_begin(void) {
     s_st_bl_en = -1; s_st_bl_src = -1; s_st_bl_dst = -1;
     s_batch_active = 0;
 
-    uint64_t _t0 = pc_plat_ticks();
     C3D_FrameBegin(0);
-    g_perf_fb_ticks += pc_plat_ticks() - _t0;
     C3D_RenderTargetClear(s_top, C3D_CLEAR_ALL, s_clear, 0);
     C3D_FrameDrawOn(s_top);
 
@@ -809,8 +826,6 @@ void pc_plat_wait_vblank(void) {
 
 void pc_plat_frame_end(void) {
     pc_plat_draw_flush();   /* emit the final pending batch before presenting */
-    uint64_t _t0 = pc_plat_ticks();
     C3D_FrameEnd(0);
-    g_perf_fe_ticks += pc_plat_ticks() - _t0;
     AC_LOG("--- FRAME %d END ---\n", s_log_frame);
 }
