@@ -7,7 +7,7 @@ PCSettings g_pc_settings = {
     .window_height = PC_SCREEN_HEIGHT,
     .fullscreen    = 0,
     .vsync         = 0,
-    .msaa          = 4,
+    .msaa          = 0,
     .preload_textures = 0,
     .frameskip = 0,
     .verbose = 0,
@@ -17,10 +17,11 @@ PCSettings g_pc_settings = {
     .sfx_volume = 100,
     .voice_volume = 100,
     .zoom_enabled = 1,
-    .fps_target    = 0,    /* 60fps default */
-    .render_scale  = 100,
+    .fps_target    = 4,    /* 20fps default (lowest) */
+    .render_scale  = 25,   /* 25% render resolution (lowest) */
     .window_size   = 2,    /* 640x480 default */
     .scale_mode    = 0,
+    .acre_render   = 1,    /* center+NSEW (5 acres) */
 };
 
 static const char* SETTINGS_FILE = "settings.ini";
@@ -38,7 +39,7 @@ static const char* DEFAULT_SETTINGS =
     "vsync = 0\n"
     "\n"
     "# Anti-aliasing samples: 0 = off, 2, 4, or 8\n"
-    "msaa = 4\n"
+    "msaa = 0\n"
     "\n"
     "[Enhancements]\n"
     "# Preload HD textures at startup: 0 = off (load on demand), 1 = preload, 2 = preload + cache file (fastest)\n"
@@ -46,16 +47,19 @@ static const char* DEFAULT_SETTINGS =
     "\n"
     "[Performance]\n"
     "# FPS target: 0=60fps, 1=50fps, 2=40fps, 3=30fps, 4=20fps, 5=unlimited, 6=auto\n"
-    "fps_target = 0\n"
+    "fps_target = 4\n"
     "\n"
     "# Render scale %%: 100=native, 75, 50, 25 (lower = faster on limited hardware)\n"
-    "render_scale = 100\n"
+    "render_scale = 25\n"
     "\n"
     "# Window size preset: 0=320x240, 1=480x360, 2=640x480, 3=960x720, 4=1280x960, 5=custom\n"
     "window_size = 2\n"
     "\n"
     "# Scale mode: 0=stretch to fill screen, 1=center (letterbox)\n"
     "scale_mode = 0\n"
+    "\n"
+    "# Acre render distance: 0=full 3x3 (9 acres), 1=center+NSEW (5), 2=current acre only (1)\n"
+    "acre_render = 1\n"
     "\n"
     "[Audio]\n"
     "# Volume levels: 0-100\n"
@@ -132,6 +136,8 @@ static void apply_setting(const char* key, const char* value) {
         if (val >= 0 && val <= 100) g_pc_settings.voice_volume = val;
     } else if (strcmp(key, "zoom_enabled") == 0) {
         if (val == 0 || val == 1) g_pc_settings.zoom_enabled = val;
+    } else if (strcmp(key, "acre_render") == 0) {
+        if (val >= 0 && val <= 2) g_pc_settings.acre_render = val;
     }
 }
 
@@ -179,6 +185,9 @@ void pc_settings_save(void) {
     fprintf(f, "\n");
     fprintf(f, "# Scale mode: 0=stretch to fill screen, 1=center (letterbox)\n");
     fprintf(f, "scale_mode = %d\n", g_pc_settings.scale_mode);
+    fprintf(f, "\n");
+    fprintf(f, "# Acre render distance: 0=full 3x3 (9 acres), 1=center+NSEW (5), 2=current acre only (1)\n");
+    fprintf(f, "acre_render = %d\n", g_pc_settings.acre_render);
     fprintf(f, "\n");
     fprintf(f, "[Audio]\n");
     fprintf(f, "master_volume = %d\n", g_pc_settings.master_volume);

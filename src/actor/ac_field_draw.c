@@ -9,6 +9,10 @@
 #include "m_rcp.h"
 #include "sys_matrix.h"
 
+#ifdef TARGET_PC
+#include "pc_settings.h"
+#endif
+
 static void Bg_Draw_Actor_ct(ACTOR* actorx, GAME* game);
 static void Bg_Draw_Actor_dt(ACTOR* actorx, GAME* game);
 static void Bg_Draw_Actor_move(ACTOR* actorx, GAME* game);
@@ -225,8 +229,11 @@ static void aFD_PrepareFieldDraw(ACTOR* actorx, GAME* game) {
     aFD_SetActorPosition(actorx, play);
 
     int block_draw_num = aFD_BLOCK_DRAW_NUM;
-#ifdef PC_PLATFORM_3DS
-    block_draw_num = 5;
+#ifdef TARGET_PC
+    switch (g_pc_settings.acre_render) {
+        case 2:  block_draw_num = 1; break;
+        case 1:  block_draw_num = 5; break;
+    }
 #endif
     for (i = 0; i < block_draw_num; i++) {
         block->bx = bx + draw_block_offset_table[i].offset_x;
@@ -541,8 +548,11 @@ static void Bg_Draw_Actor_draw(ACTOR* actorx, GAME* game) {
     CLOSE_DISP(game->graph);
 
     int block_draw_num = aFD_BLOCK_DRAW_NUM;
-#ifdef PC_PLATFORM_3DS
-    block_draw_num = 5;
+#ifdef TARGET_PC
+    switch (g_pc_settings.acre_render) {
+        case 2:  block_draw_num = 1; break;
+        case 1:  block_draw_num = 5; break;
+    }
 #endif
     for (i = 0; i < block_draw_num; i++) {
         aFD_DrawBlock(block, actorx, game);

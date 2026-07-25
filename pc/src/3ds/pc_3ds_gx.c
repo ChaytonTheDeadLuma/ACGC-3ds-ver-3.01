@@ -25,6 +25,7 @@ int g_dbg_draw_tex = 0, g_dbg_draw_notex = 0;
  * Wrapped to only accumulate when the PERF dump is about to fire (every 30
  * retraces, i.e. ~1/second) so the hot path doesn't pay for svcGetSystemTick(). */
 static u32 s_retrace_count = 0;  /* VI retrace counter (declared early for PERF_ACTIVE) */
+static uint64_t s_last_present_tick = 0;  /* system tick of last present, for frame pacing */
 #define PERF_ACTIVE (s_retrace_count % 30 == 29)
 uint64_t g_perf_flush_ticks  = 0;
 uint64_t g_perf_light_ticks  = 0;
@@ -207,6 +208,7 @@ static int       s_pending = 0;          /* a vertex is staged for commit    */
 static PcPlatVtx s_cur;                  /* vertex under construction        */
 
 static int s_frame_open = 0;             /* is a citro3d frame open to draw into? */
+static int s_state_dirty = 1;            /* force first GXBegin to start fresh */
 
 /* GX lighting state bridge — populated each flush and consumed by the
  * platform layer to configure the PICA hardware lighting unit. */
@@ -464,22 +466,7 @@ static void flush_if_complete(void) {
 
 void GXBegin(u32 primitive, u32 vtxfmt, u16 nverts) {
     (void)vtxfmt;
-    commit_and_flush();              /* flush previous batch if GXEnd was omitted */
 
-    if (s_flush_pending_attr) {
-        pc_gx_flush_reason[16]++;    /* batch broken by GXBegin (prim/fmt change) */
-        s_flush_pending_attr = 0;
-    }
-
-    s_prim = primitive;
-    s_expected = nverts;
-    s_cap_n = 0;
-    s_in_begin = 1;
-    s_pending = 0;
-
-    /* Strip/fan conversion: the batch is built as a triangle list from the
-     * start, so it merges like one. expected_vertex_count tracks EMITTED
-     * vertices (3 per triangle); completion is tracked on source vertices. */
     int conv = 0, conv_fan = 0;
     u32 eff_prim = primitive;
     int emit_count = nverts;
@@ -490,21 +477,59 @@ void GXBegin(u32 primitive, u32 vtxfmt, u16 nverts) {
         eff_prim = GX_TRIANGLES;
         emit_count = (nverts >= 3) ? ((int)nverts - 2) * 3 : 0;
     }
+
+    /* Extend an open batch when state is clean and effective primitive matches.
+     * The previous GXEnd (no-op) left the batch open for merging.
+     * NOTE: strips are NOT extended — concatenating strips without degenerate
+     * vertices creates spurious triangles between them. The platform layer's
+     * batch merging handles strips separately with correct degenerates. */
+    if (s_in_begin && !s_state_dirty && s_prim == eff_prim && s_conv_active == conv
+        && eff_prim != GX_TRIANGLESTRIP) {
+        commit_pending();
+        s_expected += emit_count;
+        if (conv) {
+            s_conv_src_expected += nverts;
+        }
+        s_cur.color[0] = s_cur.color[1] = s_cur.color[2] = s_cur.color[3] = 1.0f;
+        pc_gx_merged_batches++;
+        return;
+    }
+
+    /* New batch: flush the previous one, then start fresh. */
+    commit_and_flush();
+
+    if (s_flush_pending_attr) {
+        pc_gx_flush_reason[16]++;
+        s_flush_pending_attr = 0;
+    }
+
     s_prim = eff_prim;
     s_expected = emit_count;
+    s_cap_n = 0;
+    s_in_begin = 1;
+    s_pending = 0;
+
     s_conv_active = conv;
     s_conv_is_fan = conv_fan;
     s_conv_src_count = 0;
     s_conv_src_expected = nverts;
 
-    /* Reset AABB for the new batch (will be filled by commit_vertex). */
     s_aabb_min[0] = s_aabb_min[1] = s_aabb_min[2] = INFINITY;
     s_aabb_max[0] = s_aabb_max[1] = s_aabb_max[2] = -INFINITY;
 
     s_cur.color[0] = s_cur.color[1] = s_cur.color[2] = s_cur.color[3] = 1.0f;
+
+    s_state_dirty = 0;
 }
 
-void GXEnd(void) { commit_and_flush(); }
+void GXEnd(void) {
+    if (!s_in_begin) return;
+    commit_pending();
+    if (s_state_dirty) {
+        gx_flush();
+        s_state_dirty = 0;
+    }
+}
 
 void GXPosition3f32(float x, float y, float z) {
     /* Deferred commit: a new position commits the previously-built vertex. */
@@ -538,6 +563,7 @@ void GXTexCoord2u8(u8 s, u8 t)        { GXTexCoord2f32((float)s, (float)t); }
 /* ------------------------------------------------------------------ */
 void GXSetProjection(const void* mtx, u32 type) {
     flush_if_complete();
+    s_state_dirty = 1;
     memcpy(s_proj, mtx, sizeof(float) * 12);   /* GC stores 3 rows; row 3 implicit */
     s_proj_type = type;
     if (type == GX_PERSPECTIVE) {
@@ -550,6 +576,7 @@ void GXSetProjection(const void* mtx, u32 type) {
 
 void GXLoadPosMtxImm(const void* mtx, u32 id) {
     flush_if_complete();
+    s_state_dirty = 1;
     mtx_init_identity();
     int slot = (int)(id / 3);
     if (slot >= 0 && slot < 10) {
@@ -561,9 +588,12 @@ void GXLoadPosMtxImm(const void* mtx, u32 id) {
 }
 
 void GXSetCurrentMtx(u32 id) {
-    flush_if_complete();
     u32 slot = id / 3;
-    if (slot < 10) s_cur_mtx = (int)slot;
+    if (slot >= 10) return;
+    if ((int)slot == s_cur_mtx) return;
+    flush_if_complete();
+    s_state_dirty = 1;
+    s_cur_mtx = (int)slot;
     s_mtx_dirty = 1;
 }
 
@@ -575,26 +605,36 @@ void pc_3ds_gx_flush_if_complete(void) { flush_if_complete(); }
 void GXLoadTexMtxImm(const void* mtx, u32 id, u32 type) {
     (void)type;
     if (id == GX_TEXMTX0) {
-        const float* m = (const float*)mtx;   /* 2x4 row-major */
-        for (int i = 0; i < 8; i++) s_texmtx[i] = m[i];
+        const float* m = (const float*)mtx;
+        if (memcmp(s_texmtx, m, sizeof(s_texmtx)) == 0) return;
+        flush_if_complete(); s_state_dirty = 1;
+        memcpy(s_texmtx, m, sizeof(s_texmtx));
     }
 }
 
 void GXSetTexCoordGen2(u32 dst, u32 func, u32 src, u32 mtx, u32 normalize, u32 postmtx) {
     (void)func; (void)src; (void)normalize; (void)postmtx;
-    if (dst == GX_TEXCOORD0) s_texgen0_mtx = (int)mtx;
+    if (dst != GX_TEXCOORD0) return;
+    if ((int)mtx == s_texgen0_mtx) return;
+    flush_if_complete(); s_state_dirty = 1;
+    s_texgen0_mtx = (int)mtx;
 }
 
 /* --- Depth + culling (GX compare/cull enum values match the PC_ orderings). --- */
 void GXSetZMode(u8 compare_enable, u32 func, u8 update_enable) {
+    int ne = compare_enable ? 1 : 0;
+    int nf = (int)func;
+    int nw = update_enable ? 1 : 0;
+    if (ne == s_z_enable && nf == s_z_func && nw == s_z_write) return;
     flush_if_complete();
-    s_z_enable = compare_enable ? 1 : 0;
-    s_z_func   = (int)func;
-    s_z_write  = update_enable ? 1 : 0;
+    s_state_dirty = 1;
+    s_z_enable = ne; s_z_func = nf; s_z_write = nw;
 }
 
 void GXSetCullMode(u32 mode) {
+    if ((int)mode == s_cull) return;
     flush_if_complete();
+    s_state_dirty = 1;
     s_cull = (int)mode;
 }
 
@@ -602,19 +642,25 @@ void GXSetCullMode(u32 mode) {
  * so opaque materials don't pay for a test. GX compare enums match PC_CMP_*. */
 void GXSetAlphaCompare(u32 comp0, u8 ref0, u32 op, u32 comp1, u8 ref1) {
     (void)op; (void)comp1; (void)ref1;
+    int ne = (comp0 != PC_CMP_ALWAYS);
+    int nf = (int)comp0;
+    int nr = (int)ref0;
+    if (ne == s_at_enable && nf == s_at_func && nr == s_at_ref) return;
     flush_if_complete();
-    s_at_func   = (int)comp0;
-    s_at_ref    = (int)ref0;
-    s_at_enable = (comp0 != PC_CMP_ALWAYS);
+    s_state_dirty = 1;
+    s_at_func = nf; s_at_ref = nr; s_at_enable = ne;
 }
 
 /* Blend: only GX_BM_BLEND actually blends; NONE/LOGIC/SUBTRACT -> opaque here. */
 void GXSetBlendMode(u32 type, u32 src_factor, u32 dst_factor, u32 op) {
     (void)op;
+    int ne = (type == GX_BM_BLEND);
+    int ns = (int)src_factor;
+    int nd = (int)dst_factor;
+    if (ne == s_bl_enable && ns == s_bl_src && nd == s_bl_dst) return;
     flush_if_complete();
-    s_bl_enable = (type == GX_BM_BLEND);
-    s_bl_src    = (int)src_factor;
-    s_bl_dst    = (int)dst_factor;
+    s_state_dirty = 1;
+    s_bl_enable = ne; s_bl_src = ns; s_bl_dst = nd;
 }
 
 /* ------------------------------------------------------------------ */
@@ -622,6 +668,7 @@ void GXSetBlendMode(u32 type, u32 src_factor, u32 dst_factor, u32 op) {
 /* ------------------------------------------------------------------ */
 void GXSetScissor(u32 left, u32 top, u32 wd, u32 ht) {
     flush_if_complete();
+    s_state_dirty = 1;
     if (s_flush_pending_attr) {
         pc_gx_flush_reason[17]++;
         s_flush_pending_attr = 0;
@@ -639,6 +686,7 @@ void GXSetScissorBoxOffset(s32 x, s32 y) { (void)x; (void)y; }
 void GXSetViewport(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
     (void)nearz; (void)farz;
     flush_if_complete();
+    s_state_dirty = 1;
     if (s_flush_pending_attr) {
         pc_gx_flush_reason[17]++;
         s_flush_pending_attr = 0;
@@ -775,18 +823,21 @@ static void populate_gx_light(void) {
 
 /* --- TEV colour combine (full per-stage capture) --- */
 void GXSetTevColorIn(u32 stage, u32 a, u32 b, u32 c, u32 d) {
+    flush_if_complete(); s_state_dirty = 1;
     if (stage >= 8) return;
     s_tev_dirty = 1;
     s_tev.stage[stage].cin[0] = (signed char)a; s_tev.stage[stage].cin[1] = (signed char)b;
     s_tev.stage[stage].cin[2] = (signed char)c; s_tev.stage[stage].cin[3] = (signed char)d;
 }
 void GXSetTevAlphaIn(u32 stage, u32 a, u32 b, u32 c, u32 d) {
+    flush_if_complete(); s_state_dirty = 1;
     if (stage >= 8) return;
     s_tev_dirty = 1;
     s_tev.stage[stage].ain[0] = (signed char)a; s_tev.stage[stage].ain[1] = (signed char)b;
     s_tev.stage[stage].ain[2] = (signed char)c; s_tev.stage[stage].ain[3] = (signed char)d;
 }
 void GXSetTevColorOp(u32 stage, u32 op, u32 bias, u32 scale, u8 clamp, u32 out_reg) {
+    flush_if_complete(); s_state_dirty = 1;
     (void)clamp; (void)out_reg;
     if (stage >= 8) return;
     s_tev_dirty = 1;
@@ -795,6 +846,7 @@ void GXSetTevColorOp(u32 stage, u32 op, u32 bias, u32 scale, u8 clamp, u32 out_r
     s_tev.stage[stage].cscale = (signed char)scale;
 }
 void GXSetTevAlphaOp(u32 stage, u32 op, u32 bias, u32 scale, u8 clamp, u32 out_reg) {
+    flush_if_complete(); s_state_dirty = 1;
     (void)clamp; (void)out_reg;
     if (stage >= 8) return;
     s_tev_dirty = 1;
@@ -802,18 +854,19 @@ void GXSetTevAlphaOp(u32 stage, u32 op, u32 bias, u32 scale, u8 clamp, u32 out_r
     s_tev.stage[stage].abias = (signed char)bias;
     s_tev.stage[stage].ascale = (signed char)scale;
 }
-void GXSetNumTevStages(u8 n) { s_tev.nstages = (n < 1) ? 1 : (n > 8 ? 8 : n); s_tev_dirty = 1; }
+void GXSetNumTevStages(u8 n) { flush_if_complete(); s_state_dirty = 1; s_tev.nstages = (n < 1) ? 1 : (n > 8 ? 8 : n); s_tev_dirty = 1; }
 
-void GXSetTevKColorSel(u32 stage, u32 sel) { if (stage < 8) { s_tev.stage[stage].kcsel = (signed char)sel; s_tev_dirty = 1; } }
-void GXSetTevKAlphaSel(u32 stage, u32 sel) { if (stage < 8) { s_tev.stage[stage].kasel = (signed char)sel; s_tev_dirty = 1; } }
+void GXSetTevKColorSel(u32 stage, u32 sel) { flush_if_complete(); s_state_dirty = 1; if (stage < 8) { s_tev.stage[stage].kcsel = (signed char)sel; s_tev_dirty = 1; } }
+void GXSetTevKAlphaSel(u32 stage, u32 sel) { flush_if_complete(); s_state_dirty = 1; if (stage < 8) { s_tev.stage[stage].kasel = (signed char)sel; s_tev_dirty = 1; } }
 
 static void unpack_rgba8(u32 c, float* f) {  /* 0xRRGGBBAA */
     f[0]=((c>>24)&0xFF)/255.0f; f[1]=((c>>16)&0xFF)/255.0f;
     f[2]=((c>> 8)&0xFF)/255.0f; f[3]=( c     &0xFF)/255.0f;
 }
-void GXSetTevKColor(u32 id, u32 color) { if (id < 4) { unpack_rgba8(color, s_tev.kcolor[id]); s_tev_dirty = 1; } }
-void GXSetTevColor(u32 id, u32 color)  { if (id < 4) { unpack_rgba8(color, s_tev.creg[id]); s_tev_dirty = 1; } }
+void GXSetTevKColor(u32 id, u32 color) { flush_if_complete(); s_state_dirty = 1; if (id < 4) { unpack_rgba8(color, s_tev.kcolor[id]); s_tev_dirty = 1; } }
+void GXSetTevColor(u32 id, u32 color)  { flush_if_complete(); s_state_dirty = 1; if (id < 4) { unpack_rgba8(color, s_tev.creg[id]); s_tev_dirty = 1; } }
 void GXSetTevColorS10(u32 id, s16 r, s16 g, s16 b, s16 a) {
+    flush_if_complete(); s_state_dirty = 1;
     if (id >= 4) return;
     s_tev_dirty = 1;
     s_tev.creg[id][0]=r/255.0f; s_tev.creg[id][1]=g/255.0f;
@@ -822,10 +875,11 @@ void GXSetTevColorS10(u32 id, s16 r, s16 g, s16 b, s16 a) {
 
 /* GXSetTevOrder: stage's texmap + colour channel. (texcoord/J2D handled in
  * pc_3ds_tex.c; here we record which texmap each stage samples.) */
-void GXSetTevTexMap(u32 stage, int map) { if (stage < 8) { s_tev.stage[stage].tex_map = (signed char)map; s_tev_dirty = 1; } }
+void GXSetTevTexMap(u32 stage, int map) { flush_if_complete(); s_state_dirty = 1; if (stage < 8) { s_tev.stage[stage].tex_map = (signed char)map; s_tev_dirty = 1; } }
 
 /* Presets expand to the same color/alpha inputs as the GameCube GXSetTevOp. */
 void GXSetTevOp(u32 stage, u32 mode) {
+    flush_if_complete(); s_state_dirty = 1;
     if (stage >= 8) return;
     PcTevStage* s = &s_tev.stage[stage];
     s_tev_dirty = 1;
@@ -860,15 +914,24 @@ static int light_channel_idx(unsigned chan) {
     }
 }
 
-void GXSetNumChans(unsigned char n) { flush_if_complete(); s_num_chans = n; }
+void GXSetNumChans(unsigned char n) {
+    if ((int)n == s_num_chans) return;
+    flush_if_complete(); s_state_dirty = 1; s_num_chans = n;
+}
 
 void GXSetChanCtrl(unsigned chan, unsigned char enable, unsigned amb_src, unsigned mat_src,
                    unsigned light_mask, unsigned diff_fn, unsigned attn_fn) {
-    flush_if_complete();
     int idx = light_channel_idx(chan);
     if (idx < 0) return;
-    int combined = (chan == GX_COLOR0A0 || chan == GX_COLOR1A1);
     int is_alpha = (chan == GX_ALPHA0 || chan == GX_ALPHA1);
+    int ci = is_alpha ? idx*2+1 : idx*2;
+    if (enable == (unsigned)s_chan_enable[ci] && amb_src == (unsigned)s_chan_amb_src[ci] &&
+        mat_src == (unsigned)s_chan_mat_src[ci] && light_mask == (unsigned)s_chan_light_mask[ci] &&
+        diff_fn == (unsigned)s_chan_diff_fn[ci] && attn_fn == (unsigned)s_chan_attn_fn[ci])
+        return;
+    flush_if_complete();
+    s_state_dirty = 1;
+    int combined = (chan == GX_COLOR0A0 || chan == GX_COLOR1A1);
     if (!is_alpha || combined) {
         s_chan_enable[idx*2]     = enable;
         s_chan_amb_src[idx*2]    = amb_src;
@@ -888,15 +951,25 @@ void GXSetChanCtrl(unsigned chan, unsigned char enable, unsigned amb_src, unsign
 }
 
 void GXSetChanAmbColor(unsigned chan, unsigned color_packed) {
-    flush_if_complete();
     int idx = light_channel_idx(chan);
-    if (idx >= 0 && idx < 2) unpack_gxcolor(color_packed, s_amb_color[idx]);
+    if (idx < 0) return;
+    float tmp[4];
+    unpack_gxcolor(color_packed, tmp);
+    if (memcmp(tmp, s_amb_color[idx], sizeof(tmp)) == 0) return;
+    flush_if_complete();
+    s_state_dirty = 1;
+    memcpy(s_amb_color[idx], tmp, sizeof(tmp));
 }
 
 void GXSetChanMatColor(unsigned chan, unsigned color_packed) {
-    flush_if_complete();
     int idx = light_channel_idx(chan);
-    if (idx >= 0 && idx < 2) unpack_gxcolor(color_packed, s_mat_color[idx]);
+    if (idx < 0) return;
+    float tmp[4];
+    unpack_gxcolor(color_packed, tmp);
+    if (memcmp(tmp, s_mat_color[idx], sizeof(tmp)) == 0) return;
+    flush_if_complete();
+    s_state_dirty = 1;
+    memcpy(s_mat_color[idx], tmp, sizeof(tmp));
 }
 
 void GXInitLightAttn(void* lt, float a0, float a1, float a2, float k0, float k1, float k2) {
@@ -920,6 +993,7 @@ void GXInitLightPos(void* lt, float x, float y, float z) {
 
 void GXLoadLightObjImm(void* lt, unsigned light) {
     flush_if_complete();
+    s_state_dirty = 1;
     int slot = -1;
     for (int i = 0; i < 8; i++) { if (light == (1u<<i)) { slot = i; break; } }
     if (slot < 0) return;
@@ -938,8 +1012,7 @@ void GXLoadLightObjImm(void* lt, unsigned light) {
 /* ------------------------------------------------------------------ */
 /* Frame present                                                       */
 /* ------------------------------------------------------------------ */
-static u32 s_retrace_count = 0;
-
+/* s_retrace_count declared at file top for PERF_ACTIVE macro */
 void GXSetCopyClear(GXColor clear_clr, u32 clear_z) {
     (void)clear_z;
     u32 rgba = ((u32)clear_clr.r << 24) | ((u32)clear_clr.g << 16) |
@@ -952,6 +1025,28 @@ void GXSetCopyClear(GXColor clear_clr, u32 clear_z) {
  * false and we just pump input — the game's redundant VIWaitForRetrace calls
  * then don't strobe a blank cleared frame. */
 void VIWaitForRetrace(void) {
+    /* Frameskip fast path: logic-only ticks need NO drawing, NO VBlank wait.
+     * Discard any immediate-mode geometry batched during game_main so the next
+     * visual tick starts with a clean buffer.  If a frame was spuriously opened
+     * by a stray gx_flush, close it to keep citro3d consistent. */
+    if (g_pc_frameskip_active) {
+        s_cap_n = 0;
+        s_in_begin = 0;
+        s_pending = 0;
+        if (s_frame_open) {
+            pc_plat_frame_end();
+            s_frame_open = 0;
+        }
+        if (!pc_platform_poll_events()) {
+            g_pc_running = 0;
+            return;
+        }
+        s_retrace_count++;
+        pc_frame_counter++;
+        pc_audio_tick();
+        return;
+    }
+
     commit_and_flush();              /* draw any batch left open without GXEnd */
 
     /* Each VIWaitForRetrace must wait exactly one VI retrace (one vblank) to
@@ -959,6 +1054,7 @@ void VIWaitForRetrace(void) {
      * a redundant retrace (nothing drawn) waits explicitly. AC calls this twice
      * per frame -> 2 vblanks -> 30 fps. Without the second wait the loop ran at
      * 60 fps (2x game speed). */
+    int presented = s_frame_open;
     if (s_frame_open) {
         pc_plat_frame_end();         /* present what was drawn (syncs to vblank) */
         s_frame_open = 0;
@@ -978,6 +1074,21 @@ void VIWaitForRetrace(void) {
     /* Drive audio production/feed once per VI retrace (game-thread driven; the
      * audio mqueues are no-op mutexes on 3DS so this stays single-threaded). */
     pc_audio_tick();
+
+    /* Frame pacing: after a present, sleep to maintain target FPS.  On 3DS the
+     * visual tick's two VBlank waits (this present + the redundant retrace) take
+     * ~33ms, so at 24 FPS target (41.7ms budget) we need ~8.7ms of additional
+     * sleep.  pc_plat_sleep_ms wraps libctru's svcSleepThread. */
+    if (presented && g_pc_fps_target > 0) {
+        uint64_t now      = pc_plat_ticks();
+        uint64_t period   = pc_plat_tick_freq() / (uint64_t)g_pc_fps_target;
+        uint64_t elapsed  = now - s_last_present_tick;
+        if (elapsed < period) {
+            uint64_t need_ns = (period - elapsed) * 1000000000ULL / pc_plat_tick_freq();
+            pc_plat_sleep_ms((int)(need_ns / 1000000ULL));
+        }
+        s_last_present_tick = pc_plat_ticks();
+    }
 
     /* temporary: dump texture diagnostics once a second */
     if ((s_retrace_count % 30) == 0) {

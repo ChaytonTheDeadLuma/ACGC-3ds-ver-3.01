@@ -147,6 +147,9 @@ int main(int argc, char** argv) {
     printf("pc_disc_init...\n");
     int disc = pc_disc_init();
     printf("  disc -> %d\n", disc);
+    printf("pc_settings_load...\n");
+    extern void pc_settings_load(void);
+    pc_settings_load();
     printf("pc_assets_init...\n");
     pc_assets_init();
     printf("ac_entry...\n");

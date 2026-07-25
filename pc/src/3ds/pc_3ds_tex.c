@@ -240,7 +240,7 @@ static int gc_format_bpp(u32 fmt) {
     }
 }
 static u32 tex_hash(const void* data, int w, int h, u32 fmt) {
-    if (!data) return 0;
+    if (!data || (uintptr_t)data < 0x10000) return 0;
     int n = (w * h * gc_format_bpp(fmt)) / 8;
     const u8* p = (const u8*)data;
     u32 hsh = 0x811c9dc5u;
@@ -299,7 +299,7 @@ void GXLoadTexObj(void* obj, u32 id) {
     u32 fmt = o[TEXOBJ_FORMAT];
     u32 ws = o[TEXOBJ_WRAP_S], wt = o[TEXOBJ_WRAP_T], filt = o[TEXOBJ_MIN_FILTER];
 
-    if (!img || w <= 0 || h <= 0 || w > 1024 || h > 1024) { s_tex_for_map[id] = NULL; g_dbg_load_skip++; return; }
+    if (!img || (uintptr_t)img < 0x10000 || w <= 0 || h <= 0 || w > 1024 || h > 1024) { s_tex_for_map[id] = NULL; g_dbg_load_skip++; return; }
 
     /* CI formats need their TLUT folded into the content key. */
     u32 tlut_key = 0;

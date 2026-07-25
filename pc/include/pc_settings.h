@@ -24,6 +24,7 @@ typedef struct {
     int render_scale;     /* render resolution %: 100, 75, 50, 25 */
     int window_size;      /* 0=320x240, 1=480x360, 2=640x480, 3=960x720, 4=1280x960, 5=custom */
     int scale_mode;       /* 0=stretch, 1=center (letterbox) */
+    int acre_render;      /* 0=full 3x3 (9 acres), 1=center+NSEW (5), 2=current acre only (1) */
 } PCSettings;
 
 extern PCSettings g_pc_settings;
