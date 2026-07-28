@@ -341,6 +341,12 @@ void OSInit(void) {
     time_base_start = PC_PERF_NOW();
     /* compute ticks from GC epoch (Jan 1, 2000) to now, with timezone */
     {
+#ifdef PC_PLATFORM_3DS
+        /* On 3DS, newlib's time(NULL) is unreliable. Read RTC directly via
+         * PTMSYSM_GetRtcTime which returns ms since Y2K (= GC epoch). */
+        s64 gc_secs = pc_plat_rtc_secs();
+        gc_epoch_offset_ticks = (gc_secs > 0) ? (gc_secs * (s64)GC_TIMER_CLOCK) : 0;
+#else
         time_t unix_now = time(NULL);
 
         struct tm* gmt = gmtime(&unix_now);
@@ -364,6 +370,7 @@ void OSInit(void) {
 
         s64 gc_secs = (s64)(unix_now - GC_UNIX_EPOCH_DIFF) + tz_offset_secs;
         gc_epoch_offset_ticks = gc_secs * (s64)GC_TIMER_CLOCK;
+#endif
     }
 }
 

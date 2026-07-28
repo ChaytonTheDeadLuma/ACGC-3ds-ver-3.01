@@ -21,10 +21,11 @@ extern int16_t  g_hid_circle_y;
 extern int16_t  g_hid_cstick_x;
 extern int16_t  g_hid_cstick_y;
 
-/* --- Timing (ARM11 system tick) --- */
+/* --- Timing (ARM11 system tick + RTC) --- */
 uint64_t pc_plat_ticks(void);      /* monotonic tick counter            */
 uint64_t pc_plat_tick_freq(void);  /* ticks per second (SYSCLOCK_ARM11) */
 void     pc_plat_sleep_ms(int ms);
+s64      pc_plat_rtc_secs(void);   /* seconds since GC epoch (Jan 1 2000), or 0 on failure */
 
 /* --- Large allocations (linear heap, for the 24 MB GC arena fallback) --- */
 void*    pc_plat_linear_alloc(unsigned size);

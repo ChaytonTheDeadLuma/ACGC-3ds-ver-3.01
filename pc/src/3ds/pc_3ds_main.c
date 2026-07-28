@@ -135,6 +135,7 @@ int main(int argc, char** argv) {
     threadOnException(exc_handler, s_exc_stack + sizeof(s_exc_stack), &s_exc_data);
 
     pc_plat_gfx_init();
+#ifndef PC_3DS_NO_DEBUG_TEXT
     consoleInit(GFX_BOTTOM, NULL);
     setvbuf(stdout, NULL, _IONBF, 0);  /* unbuffered: every line shows immediately */
 
@@ -142,22 +143,35 @@ int main(int argc, char** argv) {
     printf("Animal Crossing - 3DS boot\n");
     printf("---------------------------\n");
     printf("OSInit (arena)...\n");
+#endif
     OSInit();
+    #ifndef PC_3DS_NO_DEBUG_TEXT
     printf("  linear free: %lu KiB\n", (unsigned long)(linearSpaceFree() / 1024));
     printf("pc_disc_init...\n");
+#endif
     int disc = pc_disc_init();
+#ifndef PC_3DS_NO_DEBUG_TEXT
     printf("  disc -> %d\n", disc);
     printf("pc_settings_load...\n");
+#endif
     extern void pc_settings_load(void);
     pc_settings_load();
+#ifndef PC_3DS_NO_DEBUG_TEXT
     printf("pc_assets_init...\n");
+#endif
     pc_assets_init();
+#ifndef PC_3DS_NO_DEBUG_TEXT
     printf("ac_entry...\n");
+#endif
     ac_entry();
+#ifndef PC_3DS_NO_DEBUG_TEXT
     printf("boot_main (game init + loop)...\n");
+#endif
     boot_main(0, NULL);
 
+    #ifndef PC_3DS_NO_DEBUG_TEXT
     printf("\nboot_main returned. Press START.\n");
+#endif
     while (aptMainLoop()) {
         hidScanInput();
         if (hidKeysDown() & KEY_START) break;

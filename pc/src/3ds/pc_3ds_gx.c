@@ -26,7 +26,7 @@ int g_dbg_draw_tex = 0, g_dbg_draw_notex = 0;
  * retraces, i.e. ~1/second) so the hot path doesn't pay for svcGetSystemTick(). */
 static u32 s_retrace_count = 0;  /* VI retrace counter (declared early for PERF_ACTIVE) */
 static uint64_t s_last_present_tick = 0;  /* system tick of last present, for frame pacing */
-#define PERF_ACTIVE (s_retrace_count % 30 == 29)
+#define PERF_ACTIVE (0 && s_retrace_count % 30 == 29)
 uint64_t g_perf_flush_ticks  = 0;
 uint64_t g_perf_light_ticks  = 0;
 uint64_t g_perf_tev_ticks    = 0;
@@ -59,7 +59,7 @@ extern u32 pc_frame_counter;  /* defined in pc_3ds_glue.c */
 
 /* Active texture for the current material (texmap referenced by TEV stage 0),
  * resolved in pc_3ds_tex.c; NULL when the material is untextured. */
-extern void* pc_3ds_active_texture(void);
+extern void* pc_3ds_texture_for_tev(const PcTevState* tev);
 
 /* ------------------------------------------------------------------ */
 /* Matrix state                                                        */
@@ -90,7 +90,8 @@ static int s_z_func   = PC_CMP_LEQUAL;  /* GX_LEQUAL */
 static int s_z_write  = 0;
 static int s_cull     = PC_CULL_NONE;
 
-/* Alpha compare (GXSetAlphaCompare) — primary test only. */
+/* Alpha compare (GXSetAlphaCompare). PICA exposes one alpha test, so collapse
+ * the common GX two-comparison forms used by emu64 into one equivalent test. */
 static int s_at_enable = 0;
 static int s_at_func   = PC_CMP_ALWAYS;
 static int s_at_ref    = 0;
@@ -102,6 +103,8 @@ static int s_sc_dirty = 0;
 
 /* Blend (GXSetBlendMode): enabled only for GX_BM_BLEND. */
 #define GX_BM_BLEND 1
+#define GX_AOP_AND 0
+#define GX_AOP_OR  1
 static int s_bl_enable = 0;
 static int s_bl_src    = 1;  /* GX_BL_ONE  */
 static int s_bl_dst    = 0;  /* GX_BL_ZERO */
@@ -344,7 +347,12 @@ static void gx_flush(void) {
     /* Lazily open the frame on the first geometry of the visual frame. This is
      * what avoids the flashing: frames with no draws never get cleared/presented,
      * so the redundant VIWaitForRetrace calls the game makes show nothing new. */
-    if (!s_frame_open) { pc_plat_frame_begin(); s_frame_open = 1; s_tev_dirty = 1; }
+    if (!s_frame_open) {
+        pc_plat_frame_begin();
+        s_frame_open = 1;
+        s_tev_dirty = 1;
+        s_sc_dirty = 1;
+    }
 
     /* Combined transform: POST * Projection * Modelview (cached). */
     if (s_mtx_dirty) {
@@ -378,7 +386,7 @@ static void gx_flush(void) {
     }
 
     /* Bind the texture for the texmap that TEV stage 0 samples (NULL = none). */
-    const void* tex = pc_3ds_active_texture();
+    const void* tex = pc_3ds_texture_for_tev(&s_tev);
     extern int g_dbg_draw_tex, g_dbg_draw_notex;
     if (tex) g_dbg_draw_tex++; else g_dbg_draw_notex++;
 
@@ -638,13 +646,37 @@ void GXSetCullMode(u32 mode) {
     s_cull = (int)mode;
 }
 
-/* Alpha compare: use the primary comparison (comp0/ref0). Treat ALWAYS as "off"
- * so opaque materials don't pay for a test. GX compare enums match PC_CMP_*. */
+static void combine_alpha_compare(u32 comp0, u8 ref0, u32 op, u32 comp1, u8 ref1,
+                                  int* enable, int* func, int* ref) {
+    int c0 = (int)comp0, c1 = (int)comp1;
+    int r0 = (int)ref0,  r1 = (int)ref1;
+
+    *enable = 1;
+    *func = c0;
+    *ref = r0;
+
+    if (op == GX_AOP_AND) {
+        if (c0 == PC_CMP_NEVER || c1 == PC_CMP_NEVER) { *func = PC_CMP_NEVER; *ref = 0; return; }
+        if (c0 == PC_CMP_ALWAYS) { *func = c1; *ref = r1; }
+        else if (c1 == PC_CMP_ALWAYS) { *func = c0; *ref = r0; }
+        else if (c0 == c1 && (c0 == PC_CMP_GEQUAL || c0 == PC_CMP_GREATER)) { *func = c0; *ref = r0 > r1 ? r0 : r1; }
+        else if (c0 == c1 && (c0 == PC_CMP_LEQUAL || c0 == PC_CMP_LESS)) { *func = c0; *ref = r0 < r1 ? r0 : r1; }
+        else { *func = c0; *ref = r0; }
+    } else if (op == GX_AOP_OR) {
+        if (c0 == PC_CMP_ALWAYS || c1 == PC_CMP_ALWAYS) { *enable = 0; *func = PC_CMP_ALWAYS; *ref = 0; return; }
+        if (c0 == PC_CMP_NEVER) { *func = c1; *ref = r1; }
+        else if (c1 == PC_CMP_NEVER) { *func = c0; *ref = r0; }
+        else if (c0 == c1 && (c0 == PC_CMP_GEQUAL || c0 == PC_CMP_GREATER)) { *func = c0; *ref = r0 < r1 ? r0 : r1; }
+        else if (c0 == c1 && (c0 == PC_CMP_LEQUAL || c0 == PC_CMP_LESS)) { *func = c0; *ref = r0 > r1 ? r0 : r1; }
+        else { *func = c0; *ref = r0; }
+    }
+
+    if (*func == PC_CMP_ALWAYS) *enable = 0;
+}
+
 void GXSetAlphaCompare(u32 comp0, u8 ref0, u32 op, u32 comp1, u8 ref1) {
-    (void)op; (void)comp1; (void)ref1;
-    int ne = (comp0 != PC_CMP_ALWAYS);
-    int nf = (int)comp0;
-    int nr = (int)ref0;
+    int ne, nf, nr;
+    combine_alpha_compare(comp0, ref0, op, comp1, ref1, &ne, &nf, &nr);
     if (ne == s_at_enable && nf == s_at_func && nr == s_at_ref) return;
     flush_if_complete();
     s_state_dirty = 1;
@@ -1090,6 +1122,7 @@ void VIWaitForRetrace(void) {
         s_last_present_tick = pc_plat_ticks();
     }
 
+    #ifndef PC_3DS_NO_DEBUG_TEXT
     /* temporary: dump texture diagnostics once a second */
     if ((s_retrace_count % 30) == 0) {
         extern int g_dbg_load_ok, g_dbg_load_fail, g_dbg_load_skip,
@@ -1152,6 +1185,7 @@ void VIWaitForRetrace(void) {
         pc_gx_culled_draws = 0;
         s_flush_pending_attr = 0;
     }
+#endif
 }
 
 u32 VIGetRetraceCount(void) { return s_retrace_count; }
@@ -1171,6 +1205,8 @@ static PcGxDlState s_gx_dl = {0};
 static u16 s_tex_copy_src[4] = {0, 0, 640, 480};
 static u16 s_tex_copy_dst[2] = {640, 480};
 static u32 s_tex_copy_fmt = 0;
+static u16 s_disp_copy_src[4] = {0, 0, 640, 480};
+static u16 s_disp_copy_dst[2] = {640, 480};
 
 enum {
     PCGX_DL_OP_TEXCOPY_SRC = 0x1001,
@@ -1240,6 +1276,35 @@ void GXCopyTex(void* dest, int clear) {
         return;
     }
     gx_copy_tex_execute(dest, clear);
+}
+
+void GXSetDispCopySrc(u16 left, u16 top, u16 wd, u16 ht) {
+    s_disp_copy_src[0] = left;
+    s_disp_copy_src[1] = top;
+    s_disp_copy_src[2] = wd;
+    s_disp_copy_src[3] = ht;
+}
+
+void GXSetDispCopyDst(u16 wd, u16 ht) {
+    s_disp_copy_dst[0] = wd;
+    s_disp_copy_dst[1] = ht;
+}
+
+u32 GXSetDispCopyYScale(float vscale) {
+    (void)vscale;
+    return (u32)s_disp_copy_dst[1];
+}
+
+void GXSetDispCopyGamma(u32 gamma) {
+    (void)gamma;
+}
+
+void GXCopyDisp(void* dest, int clear) {
+    (void)clear;
+    if (!dest) return;
+    if (s_disp_copy_src[2] <= 0 || s_disp_copy_src[3] <= 0) return;
+    commit_and_flush();
+    pc_plat_efb_capture_to(dest);
 }
 
 void GXBeginDisplayList(void* list, u32 size) {

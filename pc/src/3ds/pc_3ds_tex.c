@@ -55,10 +55,24 @@
 static void* s_tex_for_map[8] = { 0 };
 static int   s_stage0_map      = GX_TEXMAP_NULL;
 static int   s_stage0_textured = 0;
+static void* s_last_active_tex = NULL;
 
 void* pc_3ds_active_texture(void) {
     if (!s_stage0_textured || s_stage0_map < 0 || s_stage0_map >= 8) return NULL;
     return s_tex_for_map[s_stage0_map];
+}
+
+void* pc_3ds_texture_for_tev(const PcTevState* tev) {
+    if (!tev) return pc_3ds_active_texture();
+    int nst = tev->nstages;
+    if (nst < 1) nst = 1;
+    if (nst > 8) nst = 8;
+    for (int i = 0; i < nst; i++) {
+        int map = tev->stage[i].tex_map;
+        if (map >= 0 && map < 8 && s_tex_for_map[map])
+            return s_tex_for_map[map];
+    }
+    return NULL;
 }
 
 extern void pc_3ds_gx_flush_if_complete(void);  /* in pc_3ds_gx.c */
@@ -250,6 +264,19 @@ static u32 tex_hash(const void* data, int w, int h, u32 fmt) {
     return hsh;
 }
 
+static u32 tlut_hash(const void* data, int fmt, int n_entries, int is_be) {
+    if (!data || (uintptr_t)data < 0x10000 || n_entries <= 0) return 0;
+    int n = n_entries * 2;
+    if (n > 512) n = 512;
+    const u8* p = (const u8*)data;
+    u32 hsh = 0x811c9dc5u;
+    for (int i = 0; i < n; i++) { hsh ^= p[i]; hsh *= 16777619u; }
+    hsh ^= (u32)(fmt & 0xFF); hsh *= 16777619u;
+    hsh ^= (u32)(n_entries & 0xFFFF); hsh *= 16777619u;
+    hsh ^= (u32)(is_be & 1); hsh *= 16777619u;
+    return hsh;
+}
+
 /* =================================================================== */
 /* GX texture object API                                               */
 /* =================================================================== */
@@ -307,8 +334,8 @@ void GXLoadTexObj(void* obj, u32 id) {
     int tlut_name = (fmt == GX_TF_C4 || fmt == GX_TF_C8) ? (int)o[TEXOBJ_TLUT_NAME] : -1;
     if (tlut_name >= 0 && tlut_name < 16 && s_tlut[tlut_name].data) {
         tlut_key = (u32)(uintptr_t)s_tlut[tlut_name].data;
-        pal_hash = tex_hash(s_tlut[tlut_name].data, s_tlut[tlut_name].format,
-                            s_tlut[tlut_name].n_entries, s_tlut[tlut_name].is_be);
+        pal_hash = tlut_hash(s_tlut[tlut_name].data, s_tlut[tlut_name].format,
+                             s_tlut[tlut_name].n_entries, s_tlut[tlut_name].is_be);
     }
 
     u32 key  = o[TEXOBJ_IMAGE_PTR];
@@ -317,12 +344,12 @@ void GXLoadTexObj(void* obj, u32 id) {
     /* EFB snapshot bypass (prbuf submenu backgrounds from GXCopyTex). */
     {
         void* efb = pc_plat_efb_capture_find(key);
-        if (efb) { s_tex_for_map[id] = efb; g_dbg_load_cached++; return; }
+        if (efb) { s_tex_for_map[id] = efb; s_last_active_tex = efb; g_dbg_load_cached++; return; }
     }
 
     /* Cache hit: bind existing C3D_Tex. */
     void* cached = pc_plat_tex_find_ex(key, hash, w, h, fmt, tlut_name, tlut_key, pal_hash);
-    if (cached) { s_tex_for_map[id] = cached; g_dbg_load_cached++; return; }
+    if (cached) { s_tex_for_map[id] = cached; s_last_active_tex = cached; g_dbg_load_cached++; return; }
 
     /* Decode GC -> linear RGBA8, then hand to the platform tiler/uploader. */
     u8* rgba = (u8*)malloc((size_t)w * h * 4);
@@ -351,6 +378,7 @@ void GXLoadTexObj(void* obj, u32 id) {
 
     s_tex_for_map[id] = pc_plat_tex_upload_ex(key, hash, rgba, w, h, fmt, tlut_name,
                                               tlut_key, pal_hash, (int)ws, (int)wt, (int)filt);
+    if (s_tex_for_map[id]) s_last_active_tex = s_tex_for_map[id];
     if (s_tex_for_map[id]) g_dbg_load_ok++; else g_dbg_load_fail++;
     free(rgba);
 }

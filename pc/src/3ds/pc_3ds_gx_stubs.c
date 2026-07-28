@@ -5,7 +5,6 @@
  * ignored. Replaced by real backends per 3ds/PORTING.md. */
 int GXAbortFrame(void) { return 0; }
 int GXClearVtxDesc(void) { return 0; }
-int GXCopyDisp(void) { return 0; }
 int GXDrawDone(void) { return 0; }
 int GXEnableTexOffsets(void) { return 0; }
 int GXFlush(void) { return 0; }
@@ -24,10 +23,6 @@ int GXSetColorUpdate(void) { return 0; }
 int GXSetCoPlanar(void) { return 0; }
 int GXSetCopyClamp(void) { return 0; }
 int GXSetCurrentGXThread(void) { return 0; }
-int GXSetDispCopyDst(void) { return 0; }
-int GXSetDispCopyGamma(void) { return 0; }
-int GXSetDispCopySrc(void) { return 0; }
-int GXSetDispCopyYScale(void) { return 0; }
 int GXSetDither(void) { return 0; }
 int GXSetDrawDone(void) { return 0; }
 int GXSetDrawDoneCallback(void) { return 0; }

@@ -26,6 +26,13 @@ GxLightState g_gx_light = {0};
 uint64_t pc_plat_ticks(void)     { return svcGetSystemTick(); }
 uint64_t pc_plat_tick_freq(void) { return SYSCLOCK_ARM11; }   /* ~268 MHz, fixed */
 void     pc_plat_sleep_ms(int ms){ svcSleepThread((int64_t)ms * 1000000LL); }
+s64      pc_plat_rtc_secs(void) {
+    /* PTMSYSM_GetRtcTime returns ms since Y2K (GC epoch = Jan 1 2000).
+     * On failure (service not initialized, emulator quirk) return 0. */
+    s64 ms_y2k;
+    Result r = PTMSYSM_GetRtcTime(&ms_y2k);
+    return R_SUCCEEDED(r) ? (s64)(ms_y2k / 1000) : 0;
+}
 
 /* --- Large allocations (linear heap fallback for the 24 MB GC arena) --- */
 void*    pc_plat_linear_alloc(unsigned size) { return linearAlloc(size); }
@@ -598,7 +605,6 @@ void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rg
     e->uvt = (float)h / (float)ph;
 
     s_st_projView_dirty = 1;
-    s_st_tex = NULL;
     s_st_tex = (const void*)-1;
 
     AC_LOG("upload frame=%d key=%x fmt=%u w=%d h=%d tlut=%d\n",
@@ -800,7 +806,7 @@ void pc_plat_frame_begin(void) {
      * frame, so the first draw must re-emit TEV/depth/cull/texture. */
     s_st_texmtx_dirty = 1;
     s_st_projView_dirty = 1;
-    s_st_tex = NULL;
+    s_st_tex = (const void*)-1;
     s_st_dep_en = -1; s_st_dep_cmp = -1; s_st_dep_wr = -1;
     s_st_cull = -1;
     s_st_at_en = -1; s_st_at_cmp = -1; s_st_at_ref = -1;
@@ -808,6 +814,7 @@ void pc_plat_frame_begin(void) {
     s_batch_active = 0;
 
     C3D_FrameBegin(0);
+    C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
     C3D_RenderTargetClear(s_top, C3D_CLEAR_ALL, s_clear, 0);
     C3D_FrameDrawOn(s_top);
 

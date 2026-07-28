@@ -24,6 +24,7 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG -fno-delete-null-pointer-checks -fno-l
 # Options
 option(PC_CONSOLE "Show console window (disables -mwindows, useful for debugging)" OFF)
 option(PC_USE_GLES "Use OpenGL ES 3.2 instead of OpenGL 3.3" OFF)
+option(PC_3DS_NO_DEBUG_TEXT "Disable debug text on 3DS bottom screen and perf.txt output (3DS only)" OFF)
 option(PC_TEV_AUDIT "Log TEV stage-count distribution on drawn geometry (3DS/PICA200 port feasibility)" OFF)
 option(PC_PLATFORM_3DS "Build for Nintendo 3DS (devkitARM + citro3d) instead of SDL2/OpenGL" OFF)
 
@@ -65,6 +66,11 @@ if(PC_PLATFORM_3DS)
     add_compile_definitions(PC_PLATFORM_3DS)
     message(STATUS "PC_PLATFORM_3DS enabled: targeting Nintendo 3DS (libctru/citro3d). "
                    "SDL2/OpenGL backend disabled. (Port in progress — see 3ds/PORTING.md.)")
+endif()
+
+if(PC_PLATFORM_3DS AND PC_3DS_NO_DEBUG_TEXT)
+    add_compile_definitions(PC_3DS_NO_DEBUG_TEXT)
+    message(STATUS "PC_3DS_NO_DEBUG_TEXT enabled: bottom screen debug text and perf.txt suppressed.")
 endif()
 
 # _GNU_SOURCE: required only for pc_main.c (dladdr/Dl_info for image range detection).
