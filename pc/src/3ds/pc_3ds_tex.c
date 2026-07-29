@@ -5,9 +5,8 @@
  * (pc_plat_tex_*) which tiles it for PICA and builds a cached C3D_Tex. Talks to
  * citro3d only through pc_3ds_backend.h wrappers.
  *
- * Minimal-first: single texture unit, modulate(tex0 * vertex color). A material
- * counts as textured only when TEV stage 0 references a real texmap (tracked via
- * a minimal GXSetTevOrder); otherwise draws stay vertex-coloured.
+ * TEXEL0/TEXEL1 are tracked per GX texmap and bound independently according to
+ * each TEV stage GXSetTevOrder state.
  *
  * NOTE: functions implemented here must be removed from pc_3ds_gx_stubs.c.
  */
@@ -60,6 +59,25 @@ static void* s_last_active_tex = NULL;
 void* pc_3ds_active_texture(void) {
     if (!s_stage0_textured || s_stage0_map < 0 || s_stage0_map >= 8) return NULL;
     return s_tex_for_map[s_stage0_map];
+}
+
+void* pc_3ds_texture_for_map(int map) {
+    if (map < 0 || map >= 8) return NULL;
+    return s_tex_for_map[map];
+}
+
+void pc_3ds_texture_handle_evicted(const void* handle) {
+    if (!handle) return;
+    for (int map = 0; map < 8; map++)
+        if (s_tex_for_map[map] == handle) s_tex_for_map[map] = NULL;
+    if (s_last_active_tex == handle) s_last_active_tex = NULL;
+}
+
+int pc_3ds_texture_handle_is_bound(const void* handle) {
+    if (!handle) return 0;
+    for (int map = 0; map < 8; map++)
+        if (s_tex_for_map[map] == handle) return 1;
+    return 0;
 }
 
 void* pc_3ds_texture_for_tev(const PcTevState* tev) {
@@ -348,7 +366,8 @@ void GXLoadTexObj(void* obj, u32 id) {
     }
 
     /* Cache hit: bind existing C3D_Tex. */
-    void* cached = pc_plat_tex_find_ex(key, hash, w, h, fmt, tlut_name, tlut_key, pal_hash);
+    void* cached = pc_plat_tex_find_ex(key, hash, w, h, fmt, tlut_name, tlut_key, pal_hash,
+                                       (int)ws, (int)wt, (int)filt);
     if (cached) { s_tex_for_map[id] = cached; s_last_active_tex = cached; g_dbg_load_cached++; return; }
 
     /* Decode GC -> linear RGBA8, then hand to the platform tiler/uploader. */
@@ -385,16 +404,14 @@ void GXLoadTexObj(void* obj, u32 id) {
 
 void GXInvalidateTexAll(void) { /* no TMEM to flush; cache keys on ptr+hash */ }
 
-/* TEV order: which texmap + colour channel each stage uses. Stage 0's map drives
- * the active-texture binding; every stage's map is recorded into the TEV state
- * (via GXSetTevTexMap in pc_3ds_gx.c) for the full TEV translation. */
-extern void GXSetTevTexMap(u32 stage, int map);
+/* TEV order: record each stage texcoord and texmap for GX state translation. */
+extern void GXSetTevTexMap(u32 stage, int coord, int map);
 void GXSetTevOrder(u32 stage, u32 coord, u32 map, u32 color) {
-    (void)coord; (void)color;
+    (void)color;
     int textured = (map != GX_TEXMAP_NULL && map < 8);
     if (stage == 0) {
         s_stage0_map      = (int)map;
         s_stage0_textured = textured;
     }
-    GXSetTevTexMap(stage, textured ? (int)map : -1);
+    GXSetTevTexMap(stage, textured ? (int)coord : -1, textured ? (int)map : -1);
 }

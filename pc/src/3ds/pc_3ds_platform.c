@@ -54,8 +54,8 @@ static uint32_t          s_clear = 0x000000FF;  /* black */
 static DVLB_s*        s_vshader_dvlb = NULL;
 static shaderProgram_s s_program;
 static int            s_uLoc_projView = -1;
-static int            s_uLoc_uvscale  = -1;
-static int            s_uLoc_texmtx   = -1;
+static int            s_uLoc_uvscale[3] = { -1, -1, -1 };
+static int            s_uLoc_texmtx[3]  = { -1, -1, -1 };
 
 /* Vertex layout the Picasso shader expects (v0=pos, v3=normal, v1=color, v2=texcoord). */
 typedef struct { float x, y, z; float nx, ny, nz; float r, g, b, a; float u, v; } PlatVtx;
@@ -68,8 +68,8 @@ static const PlatVtx s_tri[3] = {
 };
 static PlatVtx* s_vbo = NULL;
 
-/* Cached texmtx state (2x4 row-major). Reset per frame so first draw re-uploads. */
-static float s_st_texmtx[8];
+/* Cached TEXEL0/TEXEL1 matrices (two 2x4 row-major matrices). */
+static float s_st_texmtx[3][8];
 static int   s_st_texmtx_dirty = 1;
 
 /* Cached projView uniform — unchanged across all draws within a single
@@ -77,15 +77,18 @@ static int   s_st_texmtx_dirty = 1;
 static C3D_Mtx s_st_projView_mtx;
 static int     s_st_projView_dirty = 1;
 
-void pc_plat_set_texmtx(const float m[8]) {
-    if (s_uLoc_texmtx < 0) return;
+void pc_plat_set_texmtx(const float m[3][8]) {
     if (!s_st_texmtx_dirty && memcmp(m, s_st_texmtx, sizeof(s_st_texmtx)) == 0)
         return;
     pc_plat_draw_flush();
     memcpy(s_st_texmtx, m, sizeof(s_st_texmtx));
     s_st_texmtx_dirty = 0;
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx,   m[0], m[1], m[2], m[3]);
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx+1, m[4], m[5], m[6], m[7]);
+    for (int unit = 0; unit < 3; unit++) {
+        int loc = s_uLoc_texmtx[unit];
+        if (loc < 0) continue;
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, loc,   m[unit][0], m[unit][1], m[unit][2], m[unit][3]);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, loc+1, m[unit][4], m[unit][5], m[unit][6], m[unit][7]);
+    }
 }
 
 /* Apply the GX lighting state snapshot (g_gx_light) to the PICA hardware
@@ -119,12 +122,13 @@ float g_dbg_vcmin = 1.0f, g_dbg_vcmax = 0.0f; int g_dbg_vc_n = 0;
 /* Per-draw state cache — only re-emit GPU commands when state actually changes,
  * to keep libctru's command buffer from overflowing on draw-heavy scenes.
  * Reset each frame_begin since citro3d state is re-established per frame. */
-static const void* s_st_tex      = NULL;
+static const void* s_st_tex[3]   = { NULL, NULL, NULL };
 static C3D_Tex     s_white_tex;           /* 1x1 white fallback for untextured draws */
 static int         s_st_dep_en = -1, s_st_dep_cmp = -1, s_st_dep_wr = -1;
+static int         s_st_color_wr = -1, s_st_alpha_wr = -1;
 static int         s_st_cull   = -1;
 static int         s_st_at_en = -1, s_st_at_cmp = -1, s_st_at_ref = -1;
-static int         s_st_bl_en = -1, s_st_bl_src = -1, s_st_bl_dst = -1;
+static int         s_st_bl_type = -1, s_st_bl_src = -1, s_st_bl_dst = -1, s_st_bl_op = -1;
 
 /* Draw-call batching: consecutive same-state GX_TRIANGLES batches are contiguous
  * in the ring, so merge them into one C3D_DrawArrays. Any state change flushes
@@ -149,8 +153,10 @@ typedef struct {
     uint32_t fmt;
     int tlut_name;
     uint32_t tlut_key, tlut_hash;
+    int wrap_s, wrap_t, filter;
     C3D_Tex tex;
     float uvs, uvt;
+    int last_used_frame;
     int used;
 } PcTexEntry;
 
@@ -168,12 +174,17 @@ void pc_plat_gfx_init(void) {
     shaderProgramSetVsh(&s_program, &s_vshader_dvlb->DVLE[0]);
     C3D_BindProgram(&s_program);
     s_uLoc_projView = shaderInstanceGetUniformLocation(s_program.vertexShader, "projView");
-    s_uLoc_uvscale  = shaderInstanceGetUniformLocation(s_program.vertexShader, "uvscale");
-    s_uLoc_texmtx   = shaderInstanceGetUniformLocation(s_program.vertexShader, "texmtx");
+    s_uLoc_uvscale[0] = shaderInstanceGetUniformLocation(s_program.vertexShader, "uvscale");
+    s_uLoc_uvscale[1] = shaderInstanceGetUniformLocation(s_program.vertexShader, "uvscale1");
+    s_uLoc_uvscale[2] = shaderInstanceGetUniformLocation(s_program.vertexShader, "uvscale2");
+    s_uLoc_texmtx[0]  = shaderInstanceGetUniformLocation(s_program.vertexShader, "texmtx");
+    s_uLoc_texmtx[1]  = shaderInstanceGetUniformLocation(s_program.vertexShader, "texmtx1");
+    s_uLoc_texmtx[2]  = shaderInstanceGetUniformLocation(s_program.vertexShader, "texmtx2");
     /* Initialise texmtx to identity. */
-    if (s_uLoc_texmtx >= 0) {
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx,   1.0f, 0.0f, 0.0f, 0.0f);
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx+1, 0.0f, 1.0f, 0.0f, 0.0f);
+    for (int unit = 0; unit < 3; unit++) {
+        if (s_uLoc_texmtx[unit] < 0) continue;
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx[unit],   1.0f, 0.0f, 0.0f, 0.0f);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx[unit]+1, 0.0f, 1.0f, 0.0f, 0.0f);
     }
 
     /* Attribute layout: v0 pos(3f), v3 normal(3f), v1 color(4f), v2 texcoord(2f) */
@@ -261,12 +272,20 @@ void pc_plat_draw_test(void) {
 static void konst_rgba(const PcTevState* t, int sel, float out[4]) {
     if (sel >= 12 && sel <= 15) { memcpy(out, t->kcolor[sel-12], sizeof(float)*4); return; }
     if (sel >= 0 && sel <= 7)   { float v = (8 - sel) / 8.0f; out[0]=out[1]=out[2]=out[3]=v; return; }
-    out[0]=out[1]=out[2]=out[3]=1.0f;  /* alpha-channel konst sels: approximate white */
+    if (sel >= 16 && sel <= 31) {
+        int ki = (sel - 16) & 3;
+        int channel = (sel - 16) >> 2;
+        float v = t->kcolor[ki][channel];
+        out[0]=out[1]=out[2]=out[3]=v;
+        return;
+    }
+    out[0]=out[1]=out[2]=out[3]=1.0f;
 }
 
 /* Map a GX colour source -> (PICA src, RGB operand). Returns 1 and fills cval if
  * the source needs the stage CONSTANT colour. */
-static int csrc(int s, const PcTevState* t, int kcsel, int* src, int* op, float cval[4]) {
+static int csrc(int s, const PcTevState* t, int kcsel, int tex_src,
+                int* src, int* op, float cval[4]) {
     *op = GPU_TEVOP_RGB_SRC_COLOR;
     switch (s) {
         case 0:  *src = GPU_PREVIOUS; return 0;                                   /* CPREV */
@@ -277,8 +296,8 @@ static int csrc(int s, const PcTevState* t, int kcsel, int* src, int* op, float 
         case 3:  *src = GPU_CONSTANT; *op = GPU_TEVOP_RGB_SRC_ALPHA; memcpy(cval,t->creg[1],16); return 1; /* A0 */
         case 5:  *src = GPU_CONSTANT; *op = GPU_TEVOP_RGB_SRC_ALPHA; memcpy(cval,t->creg[2],16); return 1; /* A1 */
         case 7:  *src = GPU_CONSTANT; *op = GPU_TEVOP_RGB_SRC_ALPHA; memcpy(cval,t->creg[3],16); return 1; /* A2 */
-        case 8:  *src = GPU_TEXTURE0; return 0;                                   /* TEXC */
-        case 9:  *src = GPU_TEXTURE0; *op = GPU_TEVOP_RGB_SRC_ALPHA; return 0;    /* TEXA */
+        case 8:  *src = tex_src; return 0;                                        /* TEXC */
+        case 9:  *src = tex_src; *op = GPU_TEVOP_RGB_SRC_ALPHA; return 0;         /* TEXA */
         case 10: *src = GPU_PRIMARY_COLOR; return 0;                              /* RASC */
         case 11: *src = GPU_PRIMARY_COLOR; *op = GPU_TEVOP_RGB_SRC_ALPHA; return 0;/* RASA */
         case 13: *src = GPU_CONSTANT; cval[0]=cval[1]=cval[2]=cval[3]=0.5f; return 1; /* HALF */
@@ -288,32 +307,37 @@ static int csrc(int s, const PcTevState* t, int kcsel, int* src, int* op, float 
 }
 
 /* Map a GX alpha source -> (PICA src, alpha operand). */
-static int asrc(int s, const PcTevState* t, int kasel, int* src, int* op, float cval[4]) {
+static int asrc(int s, const PcTevState* t, int kasel, int tex_src,
+                int* src, int* op, float cval[4]) {
     *op = GPU_TEVOP_A_SRC_ALPHA;
     switch (s) {
         case 0:  *src = GPU_PREVIOUS; return 0;                              /* APREV */
         case 1:  *src = GPU_CONSTANT; memcpy(cval,t->creg[1],16); return 1;  /* A0 */
         case 2:  *src = GPU_CONSTANT; memcpy(cval,t->creg[2],16); return 1;  /* A1 */
         case 3:  *src = GPU_CONSTANT; memcpy(cval,t->creg[3],16); return 1;  /* A2 */
-        case 4:  *src = GPU_TEXTURE0; return 0;                              /* TEXA */
+        case 4:  *src = tex_src; return 0;                                   /* TEXA */
         case 5:  *src = GPU_PRIMARY_COLOR; return 0;                         /* RASA */
         case 6:  *src = GPU_CONSTANT; konst_rgba(t,kasel,cval); return 1;    /* KONST */
         case 7:  default: *src = GPU_CONSTANT; cval[0]=cval[1]=cval[2]=cval[3]=0.0f; return 1; /* ZERO */
     }
 }
 
+/* PICA encodes every source operand and its inverse as adjacent enum values. */
+static int inverse_rgb_op(int op) { return op ^ 1; }
+static int inverse_alpha_op(int op) { return op ^ 1; }
+
 /* Reduce GC stage colour (a,b,c,d, op) to a PICA combine func + up to 3 srcs.
  * Fills src[3]/op[3]; returns the GPU_COMBINEFUNC. ZERO inputs select the form.
  * 'need_const'/'cval' carry the (single) per-stage CONSTANT if any arg uses it. */
 static int reduce_color(const PcTevState* t, const PcTevStage* st,
-                        int src[3], int op[3], int* need_const, float cval[4]) {
+                        int tex_src, int src[3], int op[3], int* need_const, float cval[4]) {
     int a=st->cin[0], b=st->cin[1], c=st->cin[2], d=st->cin[3];
     int za=(a==GXZ_C), zb=(b==GXZ_C), zc=(c==GXZ_C), zd=(d==GXZ_C), c1=(c==GXO_C);
     int kc = st->kcsel;
     *need_const = 0;
     float cv[4];
-    #define EMIT(slot, s) do{ int sc,o2; if(csrc((s),t,kc,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=o2; }while(0)
-    #define EMIT_INV(slot, s) do{ int sc,o2; if(csrc((s),t,kc,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=GPU_TEVOP_RGB_ONE_MINUS_SRC_COLOR; }while(0)
+    #define EMIT(slot, s) do{ int sc,o2; if(csrc((s),t,kc,tex_src,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=o2; }while(0)
+    #define EMIT_INV(slot, s) do{ int sc,o2; if(csrc((s),t,kc,tex_src,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=inverse_rgb_op(o2); }while(0)
     src[0]=src[1]=src[2]=GPU_PREVIOUS; op[0]=op[1]=op[2]=GPU_TEVOP_RGB_SRC_COLOR;
 
     if (za && zb && zc) { EMIT(0,d); return GPU_REPLACE; }          /* out = d */
@@ -341,32 +365,153 @@ static int reduce_color(const PcTevState* t, const PcTevStage* st,
 
 /* Reduce GC stage alpha. Mirrors reduce_color with alpha sources. */
 static int reduce_alpha(const PcTevState* t, const PcTevStage* st,
-                        int src[3], int op[3], int* need_const, float cval[4]) {
+                        int tex_src, int src[3], int op[3], int* need_const, float cval[4]) {
     int a=st->ain[0], b=st->ain[1], c=st->ain[2], d=st->ain[3];
     int za=(a==GXZ_A), zb=(b==GXZ_A), zc=(c==GXZ_A), zd=(d==GXZ_A);
     int ka = st->kasel;
     *need_const = 0;
     float cv[4];
-    #define EMITA(slot, s) do{ int sc,o2; if(asrc((s),t,ka,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=o2; }while(0)
+    #define EMITA(slot, s) do{ int sc,o2; if(asrc((s),t,ka,tex_src,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=o2; }while(0)
+    #define EMITA_INV(slot, s) do{ int sc,o2; if(asrc((s),t,ka,tex_src,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=inverse_alpha_op(o2); }while(0)
     src[0]=src[1]=src[2]=GPU_PREVIOUS; op[0]=op[1]=op[2]=GPU_TEVOP_A_SRC_ALPHA;
 
     if (za && zb && zc) { EMITA(0,d); return GPU_REPLACE; }
     if (zd) {
         if (zc) { EMITA(0,a); return GPU_REPLACE; }
         if (za) { EMITA(0,b); EMITA(1,c); return GPU_MODULATE; }
+        if (zb) { EMITA(0,a); EMITA_INV(1,c); return GPU_MODULATE; }
         EMITA(0,b); EMITA(1,a); EMITA(2,c); return GPU_INTERPOLATE;
     }
     if (za && zb) { EMITA(0,d); return GPU_REPLACE; }
     if (za) { EMITA(0,b); EMITA(1,c); EMITA(2,d); return (st->aop==1)?GPU_MODULATE:GPU_MULTIPLY_ADD; }
+    if (zb) { EMITA(0,a); EMITA_INV(1,c); EMITA(2,d); return (st->aop==1)?GPU_MODULATE:GPU_MULTIPLY_ADD; }
     if (zc) { if(st->aop==1){EMITA(0,d);EMITA(1,a);return GPU_SUBTRACT;} EMITA(0,a);EMITA(1,d);return GPU_ADD; }
     EMITA(0,b); EMITA(1,a); EMITA(2,c); return GPU_INTERPOLATE;
     #undef EMITA
+    #undef EMITA_INV
+}
+
+/* A PICA TEV stage has only one RGBA constant, while GX can read two different
+ * TEV registers in the same lerp. This is common in JUT fonts and in emu64
+ * primitive/environment-color materials:
+ *
+ *     lerp(a, b, c) = a * (1-c) + b * c
+ *
+ * Split that exact form over two PICA stages when a and b are distinct
+ * constants. The first stage produces a*(1-c); the second multiply-adds b*c. */
+static int can_split_color_lerp(const PcTevState* t, const PcTevStage* st, int tex_src) {
+    if (st->cop != 0 || st->cin[3] != GXZ_C ||
+        st->cin[0] == GXZ_C || st->cin[1] == GXZ_C || st->cin[2] == GXZ_C)
+        return 0;
+    int sa,oa,sb,ob,sc,oc;
+    float ca[4], cb[4], cc[4];
+    int na=csrc(st->cin[0],t,st->kcsel,tex_src,&sa,&oa,ca);
+    int nb=csrc(st->cin[1],t,st->kcsel,tex_src,&sb,&ob,cb);
+    int nc=csrc(st->cin[2],t,st->kcsel,tex_src,&sc,&oc,cc);
+    return na && nb && !nc && memcmp(ca, cb, sizeof(ca)) != 0;
+}
+
+static int split_color_lerp(const PcTevState* t, const PcTevStage* st, int tex_src,
+                            int pass, int src[3], int op[3], int* need_const, float cval[4]) {
+    int ss, so, cs, co;
+    float sv[4], cv[4];
+    int s = pass ? st->cin[1] : st->cin[0];
+    csrc(s, t, st->kcsel, tex_src, &ss, &so, sv);
+    csrc(st->cin[2], t, st->kcsel, tex_src, &cs, &co, cv);
+    *need_const = 1;
+    memcpy(cval, sv, sizeof(sv));
+    src[0]=ss; src[1]=cs; src[2]=GPU_PREVIOUS;
+    op[0]=so; op[1]=pass ? co : inverse_rgb_op(co);
+    op[2]=GPU_TEVOP_RGB_SRC_COLOR;
+    return pass ? GPU_MULTIPLY_ADD : GPU_MODULATE;
+}
+
+static int can_split_alpha_lerp(const PcTevState* t, const PcTevStage* st, int tex_src) {
+    if (st->aop != 0 || st->ain[3] != GXZ_A ||
+        st->ain[0] == GXZ_A || st->ain[1] == GXZ_A || st->ain[2] == GXZ_A)
+        return 0;
+    int sa,oa,sb,ob,sc,oc;
+    float ca[4], cb[4], cc[4];
+    int na=asrc(st->ain[0],t,st->kasel,tex_src,&sa,&oa,ca);
+    int nb=asrc(st->ain[1],t,st->kasel,tex_src,&sb,&ob,cb);
+    int nc=asrc(st->ain[2],t,st->kasel,tex_src,&sc,&oc,cc);
+    return na && nb && !nc && ca[3] != cb[3];
+}
+
+static int split_alpha_lerp(const PcTevState* t, const PcTevStage* st, int tex_src,
+                            int pass, int src[3], int op[3], int* need_const, float cval[4]) {
+    int ss, so, cs, co;
+    float sv[4], cv[4];
+    int s = pass ? st->ain[1] : st->ain[0];
+    asrc(s, t, st->kasel, tex_src, &ss, &so, sv);
+    asrc(st->ain[2], t, st->kasel, tex_src, &cs, &co, cv);
+    *need_const = 1;
+    memcpy(cval, sv, sizeof(sv));
+    src[0]=ss; src[1]=cs; src[2]=GPU_PREVIOUS;
+    op[0]=so; op[1]=pass ? co : inverse_alpha_op(co);
+    op[2]=GPU_TEVOP_A_SRC_ALPHA;
+    return pass ? GPU_MULTIPLY_ADD : GPU_MODULATE;
 }
 
 static u32 pack_rgba(const float c[4]) {
     int r=(int)(c[0]*255+0.5f), g=(int)(c[1]*255+0.5f), b=(int)(c[2]*255+0.5f), a=(int)(c[3]*255+0.5f);
     if(r<0)r=0;if(r>255)r=255;if(g<0)g=0;if(g>255)g=255;if(b<0)b=0;if(b>255)b=255;if(a<0)a=0;if(a>255)a=255;
     return (u32)r | ((u32)g<<8) | ((u32)b<<16) | ((u32)a<<24);
+}
+
+/* RGB and alpha share one PICA constant register, but each combiner can select
+ * a different component from it. Pack the alpha combiner's scalar into a
+ * component that the RGB operands do not consume. This handles, for example,
+ * RGB interpolating with GX_CC_A0 while alpha interpolates with GX_CA_A2. */
+static void merge_tev_constant(int csr[3], int cop[3], int asr[3], int aop[3],
+                               int cneed, const float ccol[4],
+                               int aneed, const float acol[4], float merged[4]) {
+    memcpy(merged, cneed ? ccol : acol, sizeof(float) * 4);
+    if (!aneed) return;
+    if (!cneed) {
+        merged[3] = acol[3];
+        return;
+    }
+
+    int used = 0;
+    for (int i = 0; i < 3; i++) {
+        if (csr[i] != GPU_CONSTANT) continue;
+        switch (cop[i]) {
+            case GPU_TEVOP_RGB_SRC_COLOR:
+            case GPU_TEVOP_RGB_ONE_MINUS_SRC_COLOR: used |= 0x7; break;
+            case GPU_TEVOP_RGB_SRC_R:
+            case GPU_TEVOP_RGB_ONE_MINUS_SRC_R:     used |= 0x1; break;
+            case GPU_TEVOP_RGB_SRC_G:
+            case GPU_TEVOP_RGB_ONE_MINUS_SRC_G:     used |= 0x2; break;
+            case GPU_TEVOP_RGB_SRC_B:
+            case GPU_TEVOP_RGB_ONE_MINUS_SRC_B:     used |= 0x4; break;
+            case GPU_TEVOP_RGB_SRC_ALPHA:
+            case GPU_TEVOP_RGB_ONE_MINUS_SRC_ALPHA: used |= 0x8; break;
+            default: break;
+        }
+    }
+
+    int channel = 3;
+    if ((used & 0x8) && ccol[3] != acol[3]) {
+        channel = -1;
+        for (int c = 0; c < 3; c++) {
+            if (!(used & (1 << c))) { channel = c; break; }
+        }
+        /* Reaching this fallback means RGB already consumes all four constant
+         * components and would require another PICA stage. */
+        if (channel < 0) channel = 3;
+    }
+
+    merged[channel] = acol[3];
+    static const int alpha_src[4] = {
+        GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_G,
+        GPU_TEVOP_A_SRC_B, GPU_TEVOP_A_SRC_ALPHA,
+    };
+    for (int i = 0; i < 3; i++) {
+        if (asr[i] != GPU_CONSTANT) continue;
+        int inverse = aop[i] & 1;
+        aop[i] = alpha_src[channel] | inverse;
+    }
 }
 
 static const GPU_TEVSCALE k_scale[4] = { GPU_TEVSCALE_1, GPU_TEVSCALE_2, GPU_TEVSCALE_4, GPU_TEVSCALE_1 };
@@ -387,37 +532,76 @@ void pc_plat_set_tev(const PcTevState* tev) {
     for (int i = 0; i < 6; i++) {
         C3D_TexEnv* env = C3D_GetTexEnv(i);
         C3D_TexEnvInit(env);
-        if (i >= nst) {
-            /* Unused stage: pass the previous result through unchanged. */
-            C3D_TexEnvSrc(env, C3D_Both, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
-            C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-            continue;
-        }
+        C3D_TexEnvSrc(env, C3D_Both, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+        C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+    }
+
+    int pstage = 0;
+    for (int i = 0; i < nst && pstage < 6; i++) {
         const PcTevStage* st = &tev->stage[i];
-        int csr[3], cop[3], asr[3], aop[3], cneed=0, aneed=0;
-        float ccol[4]={1,1,1,1}, acol[4]={0,0,0,0};
-        int cfunc = reduce_color(tev, st, csr, cop, &cneed, ccol);
-        int afunc = reduce_alpha(tev, st, asr, aop, &aneed, acol);
-        C3D_TexEnvSrc(env, C3D_RGB,   csr[0], csr[1], csr[2]);
-        C3D_TexEnvOpRgb(env, cop[0], cop[1], cop[2]);
-        C3D_TexEnvFunc(env, C3D_RGB,   (GPU_COMBINEFUNC)cfunc);
-        C3D_TexEnvSrc(env, C3D_Alpha, asr[0], asr[1], asr[2]);
-        C3D_TexEnvOpAlpha(env, aop[0], aop[1], aop[2]);
-        C3D_TexEnvFunc(env, C3D_Alpha, (GPU_COMBINEFUNC)afunc);
-        C3D_TexEnvScale(env, C3D_RGB,   k_scale[st->cscale & 3]);
-        C3D_TexEnvScale(env, C3D_Alpha, k_scale[st->ascale & 3]);
-        /* One CONSTANT per stage: colour's wins, else alpha's. */
-        if (cneed)      C3D_TexEnvColor(env, pack_rgba(ccol));
-        else if (aneed) C3D_TexEnvColor(env, pack_rgba(acol));
+        int tex_src = (i == 0) ? GPU_TEXTURE0 : (i == 1) ? GPU_TEXTURE1 : GPU_TEXTURE2;
+        int csplit = can_split_color_lerp(tev, st, tex_src);
+        int asplit = can_split_alpha_lerp(tev, st, tex_src);
+        /* Reserve one PICA stage for every remaining GX stage; never improve
+         * this lerp by accidentally truncating a later stage. */
+        int can_expand = pstage + (nst - i) + 1 <= 6;
+        int passes = (csplit || asplit) && can_expand ? 2 : 1;
+
+        for (int pass = 0; pass < passes; pass++, pstage++) {
+            C3D_TexEnv* env = C3D_GetTexEnv(pstage);
+            int csr[3], cop[3], asr[3], aop[3], cneed=0, aneed=0;
+            float ccol[4]={1,1,1,1}, acol[4]={0,0,0,0};
+            int cfunc, afunc;
+
+            if (csplit && passes == 2)
+                cfunc = split_color_lerp(tev, st, tex_src, pass, csr, cop, &cneed, ccol);
+            else if (pass == 0)
+                cfunc = reduce_color(tev, st, tex_src, csr, cop, &cneed, ccol);
+            else {
+                csr[0]=csr[1]=csr[2]=GPU_PREVIOUS;
+                cop[0]=cop[1]=cop[2]=GPU_TEVOP_RGB_SRC_COLOR;
+                cfunc=GPU_REPLACE;
+            }
+
+            if (asplit && passes == 2)
+                afunc = split_alpha_lerp(tev, st, tex_src, pass, asr, aop, &aneed, acol);
+            else if (pass == 0)
+                afunc = reduce_alpha(tev, st, tex_src, asr, aop, &aneed, acol);
+            else {
+                asr[0]=asr[1]=asr[2]=GPU_PREVIOUS;
+                aop[0]=aop[1]=aop[2]=GPU_TEVOP_A_SRC_ALPHA;
+                afunc=GPU_REPLACE;
+            }
+
+            C3D_TexEnvSrc(env, C3D_RGB, csr[0], csr[1], csr[2]);
+            C3D_TexEnvOpRgb(env, cop[0], cop[1], cop[2]);
+            C3D_TexEnvFunc(env, C3D_RGB, (GPU_COMBINEFUNC)cfunc);
+            C3D_TexEnvSrc(env, C3D_Alpha, asr[0], asr[1], asr[2]);
+            C3D_TexEnvOpAlpha(env, aop[0], aop[1], aop[2]);
+            C3D_TexEnvFunc(env, C3D_Alpha, (GPU_COMBINEFUNC)afunc);
+            C3D_TexEnvScale(env, C3D_RGB,
+                            (csplit && passes == 2 && pass == 0) ? GPU_TEVSCALE_1 :
+                            (pass == 0 || csplit) ? k_scale[st->cscale & 3] : GPU_TEVSCALE_1);
+            C3D_TexEnvScale(env, C3D_Alpha,
+                            (asplit && passes == 2 && pass == 0) ? GPU_TEVSCALE_1 :
+                            (pass == 0 || asplit) ? k_scale[st->ascale & 3] : GPU_TEVSCALE_1);
+
+            if (cneed || aneed) {
+                float merged[4];
+                merge_tev_constant(csr, cop, asr, aop, cneed, ccol, aneed, acol, merged);
+                /* merge_tev_constant may move alpha's scalar to R, G, or B. */
+                C3D_TexEnvOpAlpha(env, aop[0], aop[1], aop[2]);
+                C3D_TexEnvColor(env, pack_rgba(merged));
+            }
+        }
     }
 }
 
-/* Draw captured GX geometry. 'm' is a row-major 4x4: clip = m * vec4(pos,1).
- * 'tex' (a C3D_Tex* handle) selects modulate(tex0 * vertex colour); NULL keeps
- * vertex colour only. Copies verts into the per-frame ring (bump-allocated) so
- * each draw keeps its own data alive until C3D_FrameEnd. */
+/* Draw captured GX geometry. m is a row-major 4x4: clip = m * vec4(pos,1).
+ * tex[0..2] select the texture sampled by TEV stages 0 through 2. Copies verts into
+ * the per-frame ring so every draw stays alive until C3D_FrameEnd. */
 void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
-                        const float* m, const void* tex) {
+                        const float* m, const void* const tex[3]) {
     if (count <= 0 || !s_vring) return;
     if (s_vring_used + count > VTX_RING_CAP) { g_perf_vring_overflow += count; return; }
 
@@ -436,11 +620,13 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
     mtx.r[3] = FVec4_New(m[12], m[13], m[14], m[15]);
     int mtx_change = s_st_projView_dirty || memcmp(&s_st_projView_mtx, &mtx, sizeof(mtx)) != 0;
 
-    /* Untextured draws bind a 1x1 white texture so any TEV stage sampling
-     * GPU_TEXTURE0 reads white (tex*ras == ras); textured draws bind the real
-     * texture. The TEV combiner itself is configured by pc_plat_set_tev. */
-    const void* eff_tex = tex ? tex : NULL;
-    int tex_change = (eff_tex != s_st_tex);
+    /* Missing stage textures bind white; textured stages bind independently. */
+    const void* eff_tex[3] = { tex ? tex[0] : NULL, tex ? tex[1] : NULL,
+                               tex ? tex[2] : NULL };
+    for (int unit = 0; unit < 3; unit++)
+        if (eff_tex[unit]) ((PcTexEntry*)eff_tex[unit])->last_used_frame = s_log_frame;
+    int tex_change = (eff_tex[0] != s_st_tex[0] || eff_tex[1] != s_st_tex[1] ||
+                      eff_tex[2] != s_st_tex[2]);
 
     GPU_Primitive_t gp = GPU_TRIANGLES;
     if (prim == PC_PRIM_TRISTRIP)     gp = GPU_TRIANGLE_STRIP;
@@ -455,15 +641,20 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
             C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &mtx);
         }
         if (tex_change) {
-            if (eff_tex) {
-                const PcTexEntry* e = (const PcTexEntry*)eff_tex;
-                C3D_TexBind(0, (C3D_Tex*)&e->tex);
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale, e->uvs, e->uvt, 1.0f, 1.0f);
-            } else {
-                C3D_TexBind(0, &s_white_tex);
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale, 1.0f, 1.0f, 1.0f, 1.0f);
+            for (int unit = 0; unit < 3; unit++) {
+                if (eff_tex[unit] == s_st_tex[unit]) continue;
+                if (eff_tex[unit]) {
+                    const PcTexEntry* e = (const PcTexEntry*)eff_tex[unit];
+                    C3D_TexBind(unit, (C3D_Tex*)&e->tex);
+                    if (s_uLoc_uvscale[unit] >= 0)
+                        C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale[unit], e->uvs, e->uvt, 1.0f, 1.0f);
+                } else {
+                    C3D_TexBind(unit, &s_white_tex);
+                    if (s_uLoc_uvscale[unit] >= 0)
+                        C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale[unit], 1.0f, 1.0f, 1.0f, 1.0f);
+                }
+                s_st_tex[unit] = eff_tex[unit];
             }
-            s_st_tex = eff_tex;
         }
     }
 
@@ -508,6 +699,31 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
 static PcTexEntry s_texcache[TEX_CACHE_N];
 static int s_texcache_n   = 0;
 static int s_texcache_rr  = 0;   /* round-robin eviction cursor when full */
+static void efb_capture_forget_handle(const void* handle);
+
+static void discard_texture_entry(PcTexEntry* e) {
+    if (!e || !e->used) return;
+    pc_3ds_texture_handle_evicted(e);
+    efb_capture_forget_handle(e);
+    C3D_TexDelete(&e->tex);
+    e->used = 0;
+}
+
+/* Never recycle a texture referenced by a draw in the open frame. Citro3D
+ * submits those draws at FrameEnd, so reusing its linear-memory allocation
+ * earlier would make old geometry sample the newly uploaded image. */
+static PcTexEntry* choose_evict_entry(void) {
+    for (int k = 0; k < s_texcache_n; k++) {
+        int idx = (s_texcache_rr + k) % s_texcache_n;
+        PcTexEntry* e = &s_texcache[idx];
+        if (e->used && e->last_used_frame != s_log_frame &&
+            !pc_3ds_texture_handle_is_bound(e)) {
+            s_texcache_rr = (idx + 1) % s_texcache_n;
+            return e;
+        }
+    }
+    return NULL;
+}
 
 void* pc_plat_tex_find(uint32_t key, uint32_t hash) {
     for (int i = 0; i < s_texcache_n; i++)
@@ -517,34 +733,64 @@ void* pc_plat_tex_find(uint32_t key, uint32_t hash) {
 }
 
 void* pc_plat_tex_find_ex(uint32_t key, uint32_t hash, int w, int h, uint32_t fmt,
-                          int tlut_name, uint32_t tlut_key, uint32_t tlut_hash) {
+                          int tlut_name, uint32_t tlut_key, uint32_t tlut_hash,
+                          int wrap_s, int wrap_t, int filter) {
     for (int i = 0; i < s_texcache_n; i++)
         if (s_texcache[i].used && s_texcache[i].key == key && s_texcache[i].hash == hash &&
             s_texcache[i].w == w && s_texcache[i].h == h && s_texcache[i].fmt == fmt &&
             s_texcache[i].tlut_name == tlut_name && s_texcache[i].tlut_key == tlut_key &&
-            s_texcache[i].tlut_hash == tlut_hash)
+            s_texcache[i].tlut_hash == tlut_hash && s_texcache[i].wrap_s == wrap_s &&
+            s_texcache[i].wrap_t == wrap_t && s_texcache[i].filter == filter)
             return &s_texcache[i];
     return NULL;
 }
 
 static int next_pow2(int x) { int p = 8; while (p < x) p <<= 1; return p; }
 
-/* Linear RGBA8 (top-left origin, w x h) -> PICA 8x8-tiled, A,B,G,R byte order
- * (PICA stores RGBA8 as a little-endian u32, so bytes are A(LSB),B,G,R(MSB)).
- * V-flipped (PICA origin is bottom-left), placed at the bottom-left of a
- * pw x ph padded texture (padding zeroed). For pow2 source pw==w, ph==h. */
-static void tile_rgba(const u8* lin, u8* out, int w, int h, int pw, int ph) {
+/* Linear RGBA8 (top-left origin, w x h) -> PICA 8x8-tiled, A,B,G,R byte order.
+ * PICA only accepts power-of-two textures, so expand NPOT images over the full
+ * allocation instead of leaving transparent padding and scaling their UVs.
+ * This preserves the source's normalized texture period for repeat/mirror and
+ * avoids filtering across the image/padding boundary. Linear-filtered NPOT
+ * images use a one-time fixed-point bilinear expansion; nearest-filtered and
+ * power-of-two images retain exact source texels. */
+static void tile_rgba(const u8* lin, u8* out, int w, int h, int pw, int ph,
+                      int linear_filter) {
     int tw = pw >> 3;
-    memset(out, 0, (size_t)pw * ph * 4);
-    for (int sy = 0; sy < h; sy++) {
-        int py = h - 1 - sy;                  /* flip within image height */
-        for (int sx = 0; sx < w; sx++) {
-            int tx = sx >> 3, ty = py >> 3, ox = sx & 7, oy = py & 7;
+    int bilinear = linear_filter && (w != pw || h != ph);
+    for (int dy = 0; dy < ph; dy++) {
+        uint32_t yfp = (bilinear && ph > 1 && h > 1)
+                     ? (uint32_t)(((uint64_t)dy * (uint32_t)(h - 1) << 16) / (uint32_t)(ph - 1)) : 0;
+        int sy0 = bilinear ? (int)(yfp >> 16) : (dy * h) / ph;
+        int sy1 = (sy0 + 1 < h) ? sy0 + 1 : sy0;
+        uint32_t fy = yfp & 0xFFFFu;
+        int py = ph - 1 - dy;                 /* PICA origin is bottom-left */
+        for (int dx = 0; dx < pw; dx++) {
+            uint32_t xfp = (bilinear && pw > 1 && w > 1)
+                         ? (uint32_t)(((uint64_t)dx * (uint32_t)(w - 1) << 16) / (uint32_t)(pw - 1)) : 0;
+            int sx0 = bilinear ? (int)(xfp >> 16) : (dx * w) / pw;
+            int sx1 = (sx0 + 1 < w) ? sx0 + 1 : sx0;
+            uint32_t fx = xfp & 0xFFFFu;
+            int tx = dx >> 3, ty = py >> 3, ox = dx & 7, oy = py & 7;
             int in_tile = (ox & 1) | ((oy & 1) << 1) | ((ox & 2) << 1)
                         | ((oy & 2) << 2) | ((ox & 4) << 2) | ((oy & 4) << 3);
-            const u8* s = lin + (sy * w + sx) * 4;   /* s = R,G,B,A */
             u8* d = out + ((ty * tw + tx) * 64 + in_tile) * 4;
-            d[0] = s[3]; d[1] = s[2]; d[2] = s[1]; d[3] = s[0];   /* PICA order A,B,G,R (LE u32) */
+            if (!bilinear) {
+                const u8* s = lin + (sy0 * w + sx0) * 4;
+                d[0] = s[3]; d[1] = s[2]; d[2] = s[1]; d[3] = s[0];
+            } else {
+                const u8* s00 = lin + (sy0 * w + sx0) * 4;
+                const u8* s10 = lin + (sy0 * w + sx1) * 4;
+                const u8* s01 = lin + (sy1 * w + sx0) * 4;
+                const u8* s11 = lin + (sy1 * w + sx1) * 4;
+                u8 rgba[4];
+                for (int c = 0; c < 4; c++) {
+                    uint32_t top = (s00[c] * (0x10000u - fx) + s10[c] * fx + 0x8000u) >> 16;
+                    uint32_t bot = (s01[c] * (0x10000u - fx) + s11[c] * fx + 0x8000u) >> 16;
+                    rgba[c] = (u8)((top * (0x10000u - fy) + bot * fy + 0x8000u) >> 16);
+                }
+                d[0] = rgba[3]; d[1] = rgba[2]; d[2] = rgba[1]; d[3] = rgba[0];
+            }
         }
     }
 }
@@ -567,28 +813,22 @@ void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rg
     if (s_texcache_n < TEX_CACHE_N) {
         e = &s_texcache[s_texcache_n++];
     } else {
-        e = &s_texcache[s_texcache_rr];
-        s_texcache_rr = (s_texcache_rr + 1) % TEX_CACHE_N;
-        if (e->used) C3D_TexDelete(&e->tex);
+        e = choose_evict_entry();
+        if (!e) return NULL;
+        discard_texture_entry(e);
     }
     e->used = 0;
 
     int guard = 0;
     while (!C3D_TexInit(&e->tex, (u16)pw, (u16)ph, GPU_RGBA8)) {
-        int victim = -1;
-        for (int k = 0; k < s_texcache_n; k++) {
-            int idx = (s_texcache_rr + k) % s_texcache_n;
-            if (s_texcache[idx].used && &s_texcache[idx] != e) { victim = idx; break; }
-        }
-        if (victim < 0 || ++guard > TEX_CACHE_N) return NULL;
-        C3D_TexDelete(&s_texcache[victim].tex);
-        s_texcache[victim].used = 0;
-        s_texcache_rr = (victim + 1) % s_texcache_n;
+        PcTexEntry* victim = choose_evict_entry();
+        if (!victim || victim == e || ++guard > TEX_CACHE_N) return NULL;
+        discard_texture_entry(victim);
     }
 
     u8* tiled = (u8*)linearAlloc((size_t)pw * ph * 4);
     if (!tiled) { C3D_TexDelete(&e->tex); return NULL; }
-    tile_rgba(rgba, tiled, w, h, pw, ph);
+    tile_rgba(rgba, tiled, w, h, pw, ph, filter != 0);
     C3D_TexUpload(&e->tex, tiled);
     linearFree(tiled);
 
@@ -601,11 +841,15 @@ void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rg
     e->key = key; e->hash = hash; e->used = 1;
     e->w = w; e->h = h; e->fmt = fmt;
     e->tlut_name = tlut_name; e->tlut_key = tlut_key; e->tlut_hash = tlut_hash;
-    e->uvs = (float)w / (float)pw;
-    e->uvt = (float)h / (float)ph;
+    e->wrap_s = wrap_s; e->wrap_t = wrap_t; e->filter = filter;
+    /* NPOT images occupy the full PICA allocation, so normalized GX UVs map
+     * directly and the hardware wrap modes retain the correct logical period. */
+    e->uvs = 1.0f;
+    e->uvt = 1.0f;
+    e->last_used_frame = -1;
 
     s_st_projView_dirty = 1;
-    s_st_tex = (const void*)-1;
+    s_st_tex[0] = s_st_tex[1] = s_st_tex[2] = (const void*)-1;
 
     AC_LOG("upload frame=%d key=%x fmt=%u w=%d h=%d tlut=%d\n",
            s_log_frame, (unsigned)key, (unsigned)fmt, w, h, tlut_name);
@@ -618,6 +862,13 @@ void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rg
 typedef struct { uint32_t dest_ptr; void* tex; } PcEfbCapture;
 static PcEfbCapture s_efb_cap[EFB_CAPTURE_MAX];
 static int s_efb_cap_n = 0;
+
+static void efb_capture_forget_handle(const void* handle) {
+    for (int i = 0; i < s_efb_cap_n; ) {
+        if (s_efb_cap[i].tex != handle) { i++; continue; }
+        s_efb_cap[i] = s_efb_cap[--s_efb_cap_n];
+    }
+}
 
 void pc_plat_efb_capture_cleanup(void) {
     s_efb_cap_n = 0;
@@ -680,11 +931,9 @@ void pc_plat_efb_capture_to(void* dest) {
         efb_capture_store(key, tex);
 }
 
-/* Per-draw depth + cull state (set from the GX backend before each draw). */
-void pc_plat_set_depth(int enable, int cmp, int write) {
-    if (enable == s_st_dep_en && cmp == s_st_dep_cmp && write == s_st_dep_wr) return;
-    pc_plat_draw_flush();
-    s_st_dep_en = enable; s_st_dep_cmp = cmp; s_st_dep_wr = write;
+/* PICA combines the depth write bit and RGBA channel masks in one register,
+ * while GX exposes them as three independent state calls. */
+static void apply_depth_write_mask(void) {
     /* PICA depth is inverted vs the GameCube (near = larger depth; the buffer is
      * cleared to 0 = far), so each GC compare maps to its reverse. */
     static const GPU_TESTFUNC f[8] = {
@@ -697,14 +946,37 @@ void pc_plat_set_depth(int enable, int cmp, int write) {
         GPU_LEQUAL,  /* GX_GEQUAL  */
         GPU_ALWAYS,  /* GX_ALWAYS  */
     };
-    C3D_DepthTest(enable ? true : false, f[cmp & 7], write ? GPU_WRITE_ALL : GPU_WRITE_COLOR);
+    int mask = 0;
+    if (s_st_color_wr != 0) mask |= GPU_WRITE_RED | GPU_WRITE_GREEN | GPU_WRITE_BLUE;
+    if (s_st_alpha_wr != 0) mask |= GPU_WRITE_ALPHA;
+    if (s_st_dep_wr > 0)    mask |= GPU_WRITE_DEPTH;
+    int cmp = s_st_dep_cmp >= 0 ? s_st_dep_cmp : PC_CMP_ALWAYS;
+    C3D_DepthTest(s_st_dep_en > 0, f[cmp & 7], (GPU_WRITEMASK)mask);
 }
 
-/* Blend: GX_BM_NONE -> opaque (replace), GX_BM_BLEND -> map the factors. */
-void pc_plat_set_blend(int enable, int src, int dst) {
-    if (enable == s_st_bl_en && src == s_st_bl_src && dst == s_st_bl_dst) return;
+void pc_plat_set_write_mask(int color_enable, int alpha_enable) {
+    if (color_enable == s_st_color_wr && alpha_enable == s_st_alpha_wr) return;
     pc_plat_draw_flush();
-    s_st_bl_en = enable; s_st_bl_src = src; s_st_bl_dst = dst;
+    s_st_color_wr = color_enable;
+    s_st_alpha_wr = alpha_enable;
+    if (s_st_dep_en >= 0) apply_depth_write_mask();
+}
+
+/* Per-draw depth + cull state (set from the GX backend before each draw). */
+void pc_plat_set_depth(int enable, int cmp, int write) {
+    if (enable == s_st_dep_en && cmp == s_st_dep_cmp && write == s_st_dep_wr) return;
+    pc_plat_draw_flush();
+    s_st_dep_en = enable; s_st_dep_cmp = cmp; s_st_dep_wr = write;
+    apply_depth_write_mask();
+}
+
+/* Match the desktop GX backend, including subtract and the EFB destination-
+ * alpha compatibility case used by Animal Crossing. */
+void pc_plat_set_blend(int type, int src, int dst, int logic_op) {
+    if (type == s_st_bl_type && src == s_st_bl_src && dst == s_st_bl_dst &&
+        logic_op == s_st_bl_op) return;
+    pc_plat_draw_flush();
+    s_st_bl_type = type; s_st_bl_src = src; s_st_bl_dst = dst; s_st_bl_op = logic_op;
     static const GPU_BLENDFACTOR bf_src[8] = {
         GPU_ZERO, GPU_ONE, GPU_DST_COLOR, GPU_ONE_MINUS_DST_COLOR,
         GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_DST_ALPHA, GPU_ONE_MINUS_DST_ALPHA,
@@ -713,11 +985,23 @@ void pc_plat_set_blend(int enable, int src, int dst) {
         GPU_ZERO, GPU_ONE, GPU_SRC_COLOR, GPU_ONE_MINUS_SRC_COLOR,
         GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_DST_ALPHA, GPU_ONE_MINUS_DST_ALPHA,
     };
-    if (!enable) {
-        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-    } else {
+    if (type == 1) { /* GX_BM_BLEND */
         GPU_BLENDFACTOR s = bf_src[src & 7], d = bf_dst[dst & 7];
+        /* GC EFB destination-alpha semantics differ from conventional RGBA
+         * blending; this is the same correction used by pc_gx.c. */
+        if (src == 6 && dst == 7) {
+            s = GPU_SRC_ALPHA;
+            d = GPU_ONE_MINUS_SRC_ALPHA;
+        }
         C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, s, d, s, d);
+    } else if (type == 3) { /* GX_BM_SUBTRACT */
+        C3D_AlphaBlend(GPU_BLEND_REVERSE_SUBTRACT, GPU_BLEND_REVERSE_SUBTRACT,
+                       GPU_ONE, GPU_ONE, GPU_ONE, GPU_ONE);
+    } else {
+        /* GX_BM_NONE and GX_BM_LOGIC match the current desktop behavior: copy.
+         * The logic-op value remains tracked so adding exact logic ops later is
+         * state-correct and cannot be hidden by the unchanged-state fast path. */
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
     }
 }
 
@@ -810,11 +1094,12 @@ void pc_plat_frame_begin(void) {
      * frame, so the first draw must re-emit TEV/depth/cull/texture. */
     s_st_texmtx_dirty = 1;
     s_st_projView_dirty = 1;
-    s_st_tex = (const void*)-1;
+    s_st_tex[0] = s_st_tex[1] = s_st_tex[2] = (const void*)-1;
     s_st_dep_en = -1; s_st_dep_cmp = -1; s_st_dep_wr = -1;
+    s_st_color_wr = -1; s_st_alpha_wr = -1;
     s_st_cull = -1;
     s_st_at_en = -1; s_st_at_cmp = -1; s_st_at_ref = -1;
-    s_st_bl_en = -1; s_st_bl_src = -1; s_st_bl_dst = -1;
+    s_st_bl_type = -1; s_st_bl_src = -1; s_st_bl_dst = -1; s_st_bl_op = -1;
     s_batch_active = 0;
 
     C3D_FrameBegin(0);

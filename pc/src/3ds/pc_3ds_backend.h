@@ -122,6 +122,7 @@ typedef struct {
     signed char ascale;    /* alpha  scale */
     signed char cbias;     /* colour bias: 0=zero,1=+0.5,2=-0.5 (GX_TB_*) */
     signed char abias;     /* alpha  bias */
+    signed char tex_coord; /* GX_TEXCOORD0.., or -1 = no texcoord */
     signed char tex_map;   /* GX_TEXMAP0.. , or -1 = no texture this stage */
     signed char kcsel;     /* GX konst colour selection (GX_TEV_KCSEL_*) */
     signed char kasel;     /* GX konst alpha selection */
@@ -145,6 +146,7 @@ void pc_plat_apply_gx_lights(void);
 /* Per-draw render state (the game sets these per material via GXSetZMode /
  * GXSetCullMode / GXSetAlphaCompare). Apply before the next pc_plat_draw_verts. */
 void pc_plat_set_depth(int enable, int cmp_func, int write);
+void pc_plat_set_write_mask(int color_enable, int alpha_enable);
 void pc_plat_set_cull(int cull_mode);
 /* Scissor and viewport. GXSetScissor passes (left, top, wd, ht) in GC
  * 640x480 coordinates; the platform layer rotates + scales them for the
@@ -154,21 +156,20 @@ void pc_plat_set_viewport(int x, int y, int w, int h);
 /* Alpha test: discard fragments failing (alpha cmp_func ref). enable=0 -> off.
  * cmp_func uses PC_CMP_* values; ref is 0..255. */
 void pc_plat_set_alpha_test(int enable, int cmp_func, int ref);
-/* Blend (GXSetBlendMode). enable=0 -> opaque replace; factors use GX_BL_* order
+/* Blend (GXSetBlendMode). type uses GX_BM_* order; factors use GX_BL_* order
  * (ZERO,ONE,SRCCLR,INVSRCCLR,SRCALPHA,INVSRCALPHA,DSTALPHA,INVDSTALPHA). */
-void pc_plat_set_blend(int enable, int src_factor, int dst_factor);
+void pc_plat_set_blend(int type, int src_factor, int dst_factor, int logic_op);
 
-/* Texture matrix (2x4 row-major) applied in the vertex shader before uvscale.
- * Set per-material from GXLoadTexMtxImm (emu64 texel->normalized), or identity
- * for J2D pre-normalized coords. */
-void pc_plat_set_texmtx(const float texmtx_2x4[8]);
+/* Per-texture-unit 2x4 row-major matrices. Each of the three PICA texture
+ * units independently selects either GX texcoord 0 or 1. */
+void pc_plat_set_texmtx(const float texmtx_2x4[3][8]);
 
 /* Draw captured geometry into the open frame. 'mtx16' is a row-major 4x4
- * transform applied as clip = mtx * vec4(pos, 1). 'tex' is a texture handle
- * from pc_plat_tex_* (NULL = untextured, vertex colour only). Must be called
- * between pc_plat_frame_begin/end. Verts are copied into a per-frame ring. */
+ * transform applied as clip = mtx * vec4(pos, 1). tex[0..2] are the textures
+ * selected by TEV stages 0 through 2 (NULL binds white). Must be called between
+ * pc_plat_frame_begin/end. Verts are copied into a per-frame ring. */
 void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
-                        const float* mtx16, const void* tex);
+                        const float* mtx16, const void* const tex[3]);
 
 /* Emit any pending merged draw batch. Called automatically when render state
  * changes and at frame end; geometry isn't guaranteed on screen until this. */
@@ -179,7 +180,12 @@ void pc_plat_draw_flush(void);
 void* pc_plat_tex_find(uint32_t key, uint32_t hash);
 /* Look up a cached texture by source, metadata, and content identity. */
 void* pc_plat_tex_find_ex(uint32_t key, uint32_t hash, int w, int h, uint32_t fmt,
-                          int tlut_name, uint32_t tlut_key, uint32_t tlut_hash);
+                          int tlut_name, uint32_t tlut_key, uint32_t tlut_hash,
+                          int wrap_s, int wrap_t, int filter);
+/* Called by the platform cache before a handle is recycled. */
+void pc_3ds_texture_handle_evicted(const void* handle);
+/* A currently loaded GX texmap remains live even before its first draw. */
+int pc_3ds_texture_handle_is_bound(const void* handle);
 /* Tile linear RGBA8 (top-left origin) for PICA, build/cache a C3D_Tex, return
  * its handle (NULL on failure). wrap_s/wrap_t/filter use GX enum values. */
 void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
