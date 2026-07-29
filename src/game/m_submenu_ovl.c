@@ -45,6 +45,7 @@ static Submenu_Overlay_c ovl_base;
 
 static void mSM_setup_view(Submenu* submenu, GRAPH* graph, int init_flag) {
     Mtx* mtx;
+    View* view;
 
     if (init_flag) {
         mtx = GRAPH_ALLOC_TYPE(graph, Mtx, 1);
@@ -54,34 +55,27 @@ static void mSM_setup_view(Submenu* submenu, GRAPH* graph, int init_flag) {
         mtx = submenu->overlay->projection_matrix;
     }
 
+    if (submenu->mode != mSM_MODE_OTHER) {
+        view = &((GAME_PLAY*)gamePT)->view;
+    } else {
+        view = &((GAME_TRADEMARK*)gamePT)->view;
+    }
+
     OPEN_POLY_OPA_DISP(graph);
 
-    if (init_flag == FALSE) {
-        View* view;
-
-        if (submenu->mode != mSM_MODE_OTHER) {
-            view = &((GAME_PLAY*)gamePT)->view;
-        } else {
-            view = &((GAME_TRADEMARK*)gamePT)->view; // I'm not sure this is the correct game subclass
-        }
-
-        gDPPipeSync(POLY_OPA_DISP++);
-        gDPSetScissor(POLY_OPA_DISP++, G_SC_NON_INTERLACE, view->screen.l, view->screen.top, view->screen.r,
-                      view->screen.bottom);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetScissor(POLY_OPA_DISP++, G_SC_NON_INTERLACE, view->screen.l, view->screen.top, view->screen.r,
+                  view->screen.bottom);
 #ifdef TARGET_PC
-        /* Copy viewport into GRAPH_ALLOC buffer to avoid seg2k0 collision.
-           GAME_PLAY is heap-allocated and its address can land in the N64
-           segment range 0x03-0x0F, causing emu64 to misidentify the pointer. */
-        {
-            Vp* vp_copy = (Vp*)GRAPH_ALLOC_TYPE(graph, Vp, 1);
-            *vp_copy = view->viewport;
-            gSPViewport(POLY_OPA_DISP++, vp_copy);
-        }
-#else
-        gSPViewport(POLY_OPA_DISP++, &view->viewport);
-#endif
-        gDPSetScissor(POLY_OPA_DISP++, G_SC_NON_INTERLACE, 0, 0, 640, 480);
+    {
+        Vp* vp_copy = (Vp*)GRAPH_ALLOC_TYPE(graph, Vp, 1);
+        *vp_copy = view->viewport;
+        gSPViewport(POLY_OPA_DISP++, vp_copy);
     }
+#else
+    gSPViewport(POLY_OPA_DISP++, &view->viewport);
+#endif
+    gDPSetScissor(POLY_OPA_DISP++, G_SC_NON_INTERLACE, 0, 0, 640, 480);
 
     gSPMatrix(POLY_OPA_DISP++, mtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
 

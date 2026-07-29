@@ -705,14 +705,18 @@ void pc_plat_set_blend(int enable, int src, int dst) {
     if (enable == s_st_bl_en && src == s_st_bl_src && dst == s_st_bl_dst) return;
     pc_plat_draw_flush();
     s_st_bl_en = enable; s_st_bl_src = src; s_st_bl_dst = dst;
-    static const GPU_BLENDFACTOR bf[8] = {
+    static const GPU_BLENDFACTOR bf_src[8] = {
+        GPU_ZERO, GPU_ONE, GPU_DST_COLOR, GPU_ONE_MINUS_DST_COLOR,
+        GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_DST_ALPHA, GPU_ONE_MINUS_DST_ALPHA,
+    };
+    static const GPU_BLENDFACTOR bf_dst[8] = {
         GPU_ZERO, GPU_ONE, GPU_SRC_COLOR, GPU_ONE_MINUS_SRC_COLOR,
         GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_DST_ALPHA, GPU_ONE_MINUS_DST_ALPHA,
     };
     if (!enable) {
         C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
     } else {
-        GPU_BLENDFACTOR s = bf[src & 7], d = bf[dst & 7];
+        GPU_BLENDFACTOR s = bf_src[src & 7], d = bf_dst[dst & 7];
         C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, s, d, s, d);
     }
 }
