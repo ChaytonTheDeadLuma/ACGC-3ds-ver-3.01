@@ -41,7 +41,9 @@ int g_perf_verts_drawn  = 0;
 
 /* GX texcoord-gen constants. */
 #define GX_TEXCOORD0     0
+#define GX_TEXCOORD1     1
 #define GX_TEXMTX0       30
+#define GX_TEXMTX1       33
 #define GX_IDENTITY_MTX  60
 
 /* GX primitive / projection constants (avoid pulling GXEnum.h into this TU). */
@@ -57,9 +59,8 @@ typedef struct { u8 r, g, b, a; } GXColor;
 
 extern u32 pc_frame_counter;  /* defined in pc_3ds_glue.c */
 
-/* Active texture for the current material (texmap referenced by TEV stage 0),
- * resolved in pc_3ds_tex.c; NULL when the material is untextured. */
-extern void* pc_3ds_texture_for_tev(const PcTevState* tev);
+/* Per-texmap handles resolved in pc_3ds_tex.c. */
+extern void* pc_3ds_texture_for_map(int map);
 
 /* ------------------------------------------------------------------ */
 /* Matrix state                                                        */
@@ -68,6 +69,8 @@ extern void* pc_3ds_texture_for_tev(const PcTevState* tev);
 static float s_proj[16]        = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
 static u32   s_proj_type       = GX_PERSPECTIVE;
 static float s_posmtx[10][16];          /* modelview slots (3x4 GC -> 4x4)   */
+static float s_nrmmtx[10][9];           /* normal slots (upper 3x3)          */
+static unsigned char s_nrm_identity[10];
 static int   s_cur_mtx         = 0;
 
 /* Cached combined transform: pv = POST * proj * modelview.
@@ -75,19 +78,21 @@ static int   s_cur_mtx         = 0;
 static float  s_pm_cache[16], s_pv_cache[16];
 static int    s_mtx_dirty = 1;
 
-/* Texcoord generation: emu64 emits texel-space texcoords normalized by a 2x4
- * texture matrix (GX_TEXMTX0); J2D uses GX_IDENTITY (already-normalized coords).
- * The matrix is uploaded to the vertex shader as a uniform (texmtx[2]) and applied
- * on the GPU — no CPU-side per-vertex loop needed.
- * s_texmtx stores the last GXLoadTexMtxImm value; identity for GX_IDENTITY_MTX. */
-static float s_texmtx[8]   = { 1,0,0,0,  0,1,0,0 };  /* 2x4 row-major */
-static int   s_texgen0_mtx = GX_IDENTITY_MTX;
+/* Texcoord generation: emu64 emits texel-space texcoords normalized by the
+ * independent GX_TEXMTX0/GX_TEXMTX1 matrices. J2D uses GX_IDENTITY. */
+static float s_texmtx[2][8] = {
+    { 1,0,0,0,  0,1,0,0 },
+    { 1,0,0,0,  0,1,0,0 },
+};
+static int s_texgen_mtx[2] = { GX_IDENTITY_MTX, GX_IDENTITY_MTX };
 static const float s_texmtx_identity[8] = { 1,0,0,0,  0,1,0,0 };
 
 /* Per-material render state (GXSetZMode / GXSetCullMode). */
 static int s_z_enable = 0;
 static int s_z_func   = PC_CMP_LEQUAL;  /* GX_LEQUAL */
 static int s_z_write  = 0;
+static int s_color_update = 1;
+static int s_alpha_update = 1;
 static int s_cull     = PC_CULL_NONE;
 
 /* Alpha compare (GXSetAlphaCompare). PICA exposes one alpha test, so collapse
@@ -101,13 +106,17 @@ static int s_sc_left  = 0, s_sc_top  = 0, s_sc_wd  = 640, s_sc_ht  = 480;
 static int s_vp_x     = 0, s_vp_y    = 0, s_vp_w   = 640, s_vp_h   = 480;
 static int s_sc_dirty = 0;
 
-/* Blend (GXSetBlendMode): enabled only for GX_BM_BLEND. */
+/* Complete GXSetBlendMode tuple, translated by the platform layer. */
+#define GX_BM_NONE 0
 #define GX_BM_BLEND 1
+#define GX_BM_LOGIC 2
+#define GX_BM_SUBTRACT 3
 #define GX_AOP_AND 0
 #define GX_AOP_OR  1
-static int s_bl_enable = 0;
+static int s_bl_type   = GX_BM_NONE;
 static int s_bl_src    = 1;  /* GX_BL_ONE  */
 static int s_bl_dst    = 0;  /* GX_BL_ZERO */
+static int s_bl_op     = 3;  /* GX_LO_COPY */
 
 /* Full GX TEV state, captured verbatim from the GXSetTev* calls and translated
  * to PICA stages in pc_plat_set_tev(). Default stage 0 = GX_MODULATE. */
@@ -124,7 +133,7 @@ static PcTevState s_tev = {
     .stage = {
         { .cin = {CC_ZERO, CC_TEXC, CC_RASC, CC_ZERO},
           .ain = {CA_ZERO, CA_TEXA, CA_RASA, CA_ZERO},
-          .tex_map = 0, .kcsel = 12, .kasel = 28 },
+          .tex_coord = 0, .tex_map = 0, .kcsel = 12, .kasel = 28 },
     },
 };
 /* Set whenever the game changes TEV state; gates the (otherwise per-batch) PICA
@@ -194,6 +203,9 @@ static void mtx_init_identity(void) {
     for (int i = 0; i < 10; i++) {
         memset(s_posmtx[i], 0, sizeof(s_posmtx[i]));
         s_posmtx[i][0] = s_posmtx[i][5] = s_posmtx[i][10] = s_posmtx[i][15] = 1.0f;
+        memset(s_nrmmtx[i], 0, sizeof(s_nrmmtx[i]));
+        s_nrmmtx[i][0] = s_nrmmtx[i][4] = s_nrmmtx[i][8] = 1.0f;
+        s_nrm_identity[i] = 1;
     }
 }
 
@@ -376,19 +388,22 @@ static void gx_flush(void) {
     }
 
     /* Apply this material's depth + cull + alpha-test + scissor state. */
+    pc_plat_set_write_mask(s_color_update, s_alpha_update);
     pc_plat_set_depth(s_z_enable, s_z_func, s_z_write);
     pc_plat_set_cull(s_cull);
     pc_plat_set_alpha_test(s_at_enable, s_at_func, s_at_ref);
-    pc_plat_set_blend(s_bl_enable, s_bl_src, s_bl_dst);
+    pc_plat_set_blend(s_bl_type, s_bl_src, s_bl_dst, s_bl_op);
     if (s_sc_dirty) {
         pc_plat_set_scissor(s_sc_left, s_sc_top, s_sc_wd, s_sc_ht);
         s_sc_dirty = 0;
     }
 
-    /* Bind the texture for the texmap that TEV stage 0 samples (NULL = none). */
-    const void* tex = pc_3ds_texture_for_tev(&s_tev);
+    /* Match the desktop backend: each TEV stage resolves its own texmap. */
+    const void* tex[3] = { NULL, NULL, NULL };
+    for (int stage = 0; stage < 3 && stage < s_tev.nstages; stage++)
+        tex[stage] = pc_3ds_texture_for_map(s_tev.stage[stage].tex_map);
     extern int g_dbg_draw_tex, g_dbg_draw_notex;
-    if (tex) g_dbg_draw_tex++; else g_dbg_draw_notex++;
+    if (tex[0] || tex[1] || tex[2]) g_dbg_draw_tex++; else g_dbg_draw_notex++;
 
     /* Track primitive type for PERF output */
     if (s_prim == GX_QUADS) pc_gx_prim_draws[0]++;
@@ -403,9 +418,17 @@ static void gx_flush(void) {
       resolve_channel(s_cap, n);
       if (PERF_ACTIVE) g_perf_light_ticks += pc_plat_ticks() - _tl; g_perf_light_calls++; }
 
-    /* Upload the 2x4 texture matrix to the vertex shader uniform (GPU-side
-     * transform) instead of transforming every vertex on CPU. */
-    pc_plat_set_texmtx(s_texgen0_mtx == GX_TEXMTX0 ? s_texmtx : s_texmtx_identity);
+    /* PICA texture unit N consumes texcoord N. Select the GX texgen requested
+     * by that TEV stage, preserving the separate TEXMTX0/TEXMTX1 transforms. */
+    float stage_texmtx[3][8];
+    for (int stage = 0; stage < 3; stage++) {
+        int coord = s_tev.stage[stage].tex_coord;
+        int id = (coord >= 0 && coord < 2) ? s_texgen_mtx[coord] : GX_IDENTITY_MTX;
+        int slot = (id >= GX_TEXMTX0 && id <= GX_TEXMTX1) ? (id - GX_TEXMTX0) / 3 : -1;
+        memcpy(stage_texmtx[stage], slot >= 0 ? s_texmtx[slot] : s_texmtx_identity,
+               sizeof(stage_texmtx[stage]));
+    }
+    pc_plat_set_texmtx(stage_texmtx);
 
     /* Translate the full GX TEV state to PICA stages — only when the game
      * actually changed TEV state (dirty flag), instead of hashing it every
@@ -612,20 +635,39 @@ void pc_3ds_gx_flush_if_complete(void) { flush_if_complete(); }
 /* --- Texcoord generation (emu64 texel->normalized texture matrix) --- */
 void GXLoadTexMtxImm(const void* mtx, u32 id, u32 type) {
     (void)type;
-    if (id == GX_TEXMTX0) {
+    if (id == GX_TEXMTX0 || id == GX_TEXMTX1) {
+        int slot = (int)(id - GX_TEXMTX0) / 3;
         const float* m = (const float*)mtx;
-        if (memcmp(s_texmtx, m, sizeof(s_texmtx)) == 0) return;
+        if (memcmp(s_texmtx[slot], m, sizeof(s_texmtx[slot])) == 0) return;
         flush_if_complete(); s_state_dirty = 1;
-        memcpy(s_texmtx, m, sizeof(s_texmtx));
+        memcpy(s_texmtx[slot], m, sizeof(s_texmtx[slot]));
     }
+}
+
+void GXLoadNrmMtxImm(const void* mtx, u32 id) {
+    mtx_init_identity();
+    int slot = (int)(id / 3);
+    if (slot < 0 || slot >= 10) return;
+    const float* src = (const float*)mtx;
+    float next[9] = {
+        src[0], src[1], src[2],
+        src[4], src[5], src[6],
+        src[8], src[9], src[10],
+    };
+    if (memcmp(s_nrmmtx[slot], next, sizeof(next)) == 0) return;
+    flush_if_complete();
+    s_state_dirty = 1;
+    memcpy(s_nrmmtx[slot], next, sizeof(next));
+    static const float identity[9] = { 1,0,0, 0,1,0, 0,0,1 };
+    s_nrm_identity[slot] = memcmp(next, identity, sizeof(identity)) == 0;
 }
 
 void GXSetTexCoordGen2(u32 dst, u32 func, u32 src, u32 mtx, u32 normalize, u32 postmtx) {
     (void)func; (void)src; (void)normalize; (void)postmtx;
-    if (dst != GX_TEXCOORD0) return;
-    if ((int)mtx == s_texgen0_mtx) return;
+    if (dst != GX_TEXCOORD0 && dst != GX_TEXCOORD1) return;
+    if ((int)mtx == s_texgen_mtx[dst]) return;
     flush_if_complete(); s_state_dirty = 1;
-    s_texgen0_mtx = (int)mtx;
+    s_texgen_mtx[dst] = (int)mtx;
 }
 
 /* --- Depth + culling (GX compare/cull enum values match the PC_ orderings). --- */
@@ -637,6 +679,22 @@ void GXSetZMode(u8 compare_enable, u32 func, u8 update_enable) {
     flush_if_complete();
     s_state_dirty = 1;
     s_z_enable = ne; s_z_func = nf; s_z_write = nw;
+}
+
+void GXSetColorUpdate(u8 enable) {
+    int next = enable ? 1 : 0;
+    if (next == s_color_update) return;
+    flush_if_complete();
+    s_state_dirty = 1;
+    s_color_update = next;
+}
+
+void GXSetAlphaUpdate(u8 enable) {
+    int next = enable ? 1 : 0;
+    if (next == s_alpha_update) return;
+    flush_if_complete();
+    s_state_dirty = 1;
+    s_alpha_update = next;
 }
 
 void GXSetCullMode(u32 mode) {
@@ -683,16 +741,15 @@ void GXSetAlphaCompare(u32 comp0, u8 ref0, u32 op, u32 comp1, u8 ref1) {
     s_at_func = nf; s_at_ref = nr; s_at_enable = ne;
 }
 
-/* Blend: only GX_BM_BLEND actually blends; NONE/LOGIC/SUBTRACT -> opaque here. */
 void GXSetBlendMode(u32 type, u32 src_factor, u32 dst_factor, u32 op) {
-    (void)op;
-    int ne = (type == GX_BM_BLEND);
+    int nt = (int)type;
     int ns = (int)src_factor;
     int nd = (int)dst_factor;
-    if (ne == s_bl_enable && ns == s_bl_src && nd == s_bl_dst) return;
+    int no = (int)op;
+    if (nt == s_bl_type && ns == s_bl_src && nd == s_bl_dst && no == s_bl_op) return;
     flush_if_complete();
     s_state_dirty = 1;
-    s_bl_enable = ne; s_bl_src = ns; s_bl_dst = nd;
+    s_bl_type = nt; s_bl_src = ns; s_bl_dst = nd; s_bl_op = no;
 }
 
 /* ------------------------------------------------------------------ */
@@ -813,9 +870,23 @@ static void resolve_channel(PcPlatVtx* v, int n) {
         if (asrc == 0) { a0=amb[0]; a1=amb[1]; a2=amb[2]; }
         else           { a0=v[i].color[0]; a1=v[i].color[1]; a2=v[i].color[2]; }
 
-        /* emu64 supplies unit-length normals, so skip the per-vertex 1/sqrt
-         * normalize (a hot op); any small non-unit error is visually harmless. */
-        float nx=v[i].normal[0], ny=v[i].normal[1], nz=v[i].normal[2];
+        /* Match the desktop shader: transform by the GX normal matrix, then
+         * normalize before taking the directional-light dot product. */
+        float ox=v[i].normal[0], oy=v[i].normal[1], oz=v[i].normal[2];
+        float nx=ox, ny=oy, nz=oz;
+        if (!s_nrm_identity[s_cur_mtx]) {
+            const float* nm = s_nrmmtx[s_cur_mtx];
+            nx=nm[0]*ox+nm[1]*oy+nm[2]*oz;
+            ny=nm[3]*ox+nm[4]*oy+nm[5]*oz;
+            nz=nm[6]*ox+nm[7]*oy+nm[8]*oz;
+        }
+        float nn=nx*nx+ny*ny+nz*nz;
+        /* emu64 normals and rotation-only normal matrices are unit length.
+         * Avoid the ARM11 sqrt hot path unless scaling or numerical drift
+         * changes the length enough to affect lighting. */
+        if (nn > 1e-12f && (nn < 0.9999f || nn > 1.0001f)) {
+            float invn=1.0f/sqrtf(nn); nx*=invn; ny*=invn; nz*=invn;
+        }
 
         float dr=0, dg=0, db=0;
         for (int k = 0; k < lcount; k++) {
@@ -905,9 +976,8 @@ void GXSetTevColorS10(u32 id, s16 r, s16 g, s16 b, s16 a) {
     s_tev.creg[id][2]=b/255.0f; s_tev.creg[id][3]=a/255.0f;
 }
 
-/* GXSetTevOrder: stage's texmap + colour channel. (texcoord/J2D handled in
- * pc_3ds_tex.c; here we record which texmap each stage samples.) */
-void GXSetTevTexMap(u32 stage, int map) { flush_if_complete(); s_state_dirty = 1; if (stage < 8) { s_tev.stage[stage].tex_map = (signed char)map; s_tev_dirty = 1; } }
+/* GXSetTevOrder texcoord and texmap selection. */
+void GXSetTevTexMap(u32 stage, int coord, int map) { flush_if_complete(); s_state_dirty = 1; if (stage < 8) { s_tev.stage[stage].tex_coord = (signed char)coord; s_tev.stage[stage].tex_map = (signed char)map; s_tev_dirty = 1; } }
 
 /* Presets expand to the same color/alpha inputs as the GameCube GXSetTevOp. */
 void GXSetTevOp(u32 stage, u32 mode) {

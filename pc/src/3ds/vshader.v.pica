@@ -14,6 +14,10 @@
 
 ; uniforms
 .fvec projView[4]
+.fvec uvscale2
+.fvec texmtx2[2]
+.fvec uvscale1
+.fvec texmtx1[2]
 .fvec uvscale       ; (su, sv, 1, 1) — NPOT padding scale
 .fvec texmtx[2]     ; rows 0,1 of the 2x4 texture matrix
 
@@ -27,6 +31,8 @@
 .out outpos position
 .out outclr color
 .out outtex texcoord0
+.out outtex1 texcoord1
+.out outtex2 texcoord2
 .proc main
     ; build vec4 position with w = 1.0
     mov r0.xyz, inpos
@@ -54,6 +60,22 @@
     mul outtex.y, uvscale.y, r2.y
     mov outtex.z, zero
     mov outtex.w, ones
+
+    ; TEXEL1 uses the second GX texture matrix and its own NPOT scale.
+    dp4 r3.x,  texmtx1[0], r1
+    dp4 r3.y,  texmtx1[1], r1
+    mul outtex1.x, uvscale1.x, r3.x
+    mul outtex1.y, uvscale1.y, r3.y
+    mov outtex1.z, zero
+    mov outtex1.w, ones
+
+    ; TEXEL2 is the third hardware sampler used by GX TEV stage 2.
+    dp4 r4.x,  texmtx2[0], r1
+    dp4 r4.y,  texmtx2[1], r1
+    mul outtex2.x, uvscale2.x, r4.x
+    mul outtex2.y, uvscale2.y, r4.y
+    mov outtex2.z, zero
+    mov outtex2.w, ones
 
     end
 .end

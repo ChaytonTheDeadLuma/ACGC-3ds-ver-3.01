@@ -13,13 +13,10 @@ int GXInit(void) { return 0; }
 int GXInitFifoBase(void) { return 0; }
 int GXInitFifoPtrs(void) { return 0; }
 int GXInvalidateVtxCache(void) { return 0; }
-int GXLoadNrmMtxImm(void) { return 0; }
 int GXPixModeSync(void) { return 0; }
 int GXReadXfRasMetric(void) { return 0; }
 int GXSaveCPUFifo(void) { return 0; }
-int GXSetAlphaUpdate(void) { return 0; }
 int GXSetClipMode(void) { return 0; }
-int GXSetColorUpdate(void) { return 0; }
 int GXSetCoPlanar(void) { return 0; }
 int GXSetCopyClamp(void) { return 0; }
 int GXSetCurrentGXThread(void) { return 0; }
