@@ -48,7 +48,7 @@ unsigned pc_plat_linear_free_bytes(void)     { return (unsigned)linearSpaceFree(
      GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO))
 
 static C3D_RenderTarget* s_top = NULL;
-static uint32_t          s_clear = 0x5BA33CFF;  /* AC grass green */
+static uint32_t          s_clear = 0x000000FF;  /* black */
 
 /* --- Shader / vertex pipeline --- */
 static DVLB_s*        s_vshader_dvlb = NULL;

@@ -2788,14 +2788,10 @@ void emu64::set_position(unsigned int vtx) {
     }
 
     /* Vertex color */
-#ifdef TARGET_PC
     /* On little-endian, color.raw has reversed byte order vs GXColor1u32's
        big-endian bit extraction. Use individual bytes instead. */
     GXColor4u8(emu_vtx->color.rgba.r, emu_vtx->color.rgba.g,
                emu_vtx->color.rgba.b, emu_vtx->color.rgba.a);
-#else
-    GXColor1u32(emu_vtx->color.raw);
-#endif
 
     /* If texture is on, write texture coordinates */
     if (this->texture_gfx.on != G_OFF) {

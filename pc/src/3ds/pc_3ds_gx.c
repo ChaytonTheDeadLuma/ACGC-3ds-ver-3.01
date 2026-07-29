@@ -224,8 +224,8 @@ extern int g_perf_vring_overflow;
 /* Channel-0 (COLOR0A0) state needed at flush time to resolve TEV RASC.
  * Defined here (above gx_flush) and updated by GXSetChanCtrl/GXSetChanMatColor.
  * GX_SRC_REG == 0, GX_SRC_VTX == 1 (dolphin GXColorSrc). */
-static int   s_chan_enable[2]   = {0,0};
-static int   s_chan_mat_src[2]  = {0,0};
+static int   s_chan_enable[4]   = {0,0,0,0};
+static int   s_chan_mat_src[4]  = {0,0,0,0};
 static float s_mat_color[2][4]  = {{1,1,1,1},{1,1,1,1}};
 
 /* --- Per-frame batching diagnostics (reset in GXBegin frame setup) --- */
@@ -746,10 +746,10 @@ void GXSetViewport(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
 
 static int s_num_chans       = 0;
 /* s_chan_enable, s_chan_mat_src, s_mat_color are declared above gx_flush. */
-static int s_chan_amb_src[2] = {0,0};
-static int s_chan_light_mask[2] = {0,0};
-static int s_chan_diff_fn[2] = {0,0};
-static int s_chan_attn_fn[2] = {0,0};
+static int s_chan_amb_src[4] = {0,0,0,0};
+static int s_chan_light_mask[4] = {0,0,0,0};
+static int s_chan_diff_fn[4] = {0,0,0,0};
+static int s_chan_attn_fn[4] = {0,0,0,0};
 static float s_amb_color[2][4] = {{0,0,0,0},{0,0,0,0}};
 
 typedef struct {
@@ -896,7 +896,7 @@ static void unpack_rgba8(u32 c, float* f) {  /* 0xRRGGBBAA */
     f[2]=((c>> 8)&0xFF)/255.0f; f[3]=( c     &0xFF)/255.0f;
 }
 void GXSetTevKColor(u32 id, u32 color) { flush_if_complete(); s_state_dirty = 1; if (id < 4) { unpack_rgba8(color, s_tev.kcolor[id]); s_tev_dirty = 1; } }
-void GXSetTevColor(u32 id, u32 color)  { flush_if_complete(); s_state_dirty = 1; if (id < 4) { unpack_rgba8(color, s_tev.creg[id]); s_tev_dirty = 1; } }
+void GXSetTevColor(u32 id, u32 color)  { flush_if_complete(); s_state_dirty = 1; if (id < 4) { if (id == 0) { unpack_gxcolor(color, s_tev.creg[id]); } else { unpack_rgba8(color, s_tev.creg[id]); } s_tev_dirty = 1; } }
 void GXSetTevColorS10(u32 id, s16 r, s16 g, s16 b, s16 a) {
     flush_if_complete(); s_state_dirty = 1;
     if (id >= 4) return;
