@@ -19,14 +19,22 @@ set -e
 
 # --- Locate devkitPro ---
 if [ -z "$DEVKITPRO" ]; then
-    # Common default install location
+    # Common default install locations
     if [ -d /opt/devkitpro ]; then
         export DEVKITPRO=/opt/devkitpro
         export DEVKITARM=/opt/devkitpro/devkitARM
+    elif [ -d /c/devkitpro ]; then
+        # Windows (MSYS2) default path
+        export DEVKITPRO=/c/devkitpro
+        export DEVKITARM=/c/devkitpro/devkitARM
+    elif [ -d "$HOME/devkitpro" ]; then
+        export DEVKITPRO="$HOME/devkitpro"
+        export DEVKITARM="$HOME/devkitpro/devkitARM"
     else
-        echo "Error: \$DEVKITPRO is not set and /opt/devkitpro was not found."
-        echo "  Install:  sudo dkp-pacman -S 3ds-dev"
-        echo "  Then:     source /etc/profile.d/devkit-env.sh   (or open a new shell)"
+        echo "Error: \$DEVKITPRO is not set and devkitPro was not found."
+        echo "  Linux:   Install:  sudo dkp-pacman -S 3ds-dev"
+        echo "  Windows: Install from https://devkitpro.org/wiki/Getting_Started"
+        echo "  Then:    source /etc/profile.d/devkit-env.sh   (or open a new shell)"
         exit 1
     fi
 fi
