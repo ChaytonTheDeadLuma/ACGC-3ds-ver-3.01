@@ -52,6 +52,7 @@ add_compile_definitions(
     VERSION=0
     F3DEX_GBI_2
     NDEBUG
+    BUGFIXES        # Fix OOB reads in letter scoring tables (m_mail_check_ovl.c).
     _LANGUAGE_C    # Required for N64 GBI/ultratypes headers
     PC_ENHANCEMENTS   # Optional visual improvements (MSAA, etc). Remove to get pure PC port.
     KEYBOARD_TYPING   # Physical keyboard typing in text editor. Remove for platforms without keyboards.
@@ -117,6 +118,7 @@ include_directories(
     ${DECOMP_ROOT}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/lib/glad/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/fixnes
     # .inc assets are loaded at runtime from disc image (no build/GAFE01_00 needed)
 )
 
@@ -324,6 +326,19 @@ list(FILTER GAME_CXX_SOURCES EXCLUDE REGEX ".*/Runtime\\.PPCEABI\\.H/.*")
 list(FILTER GAME_CXX_SOURCES EXCLUDE REGEX ".*/MSL_C\\.PPCEABI\\.bare\\.H/.*")
 list(FILTER GAME_CXX_SOURCES EXCLUDE REGEX ".*/Famicom/.*")
 
+# Re-include Famicom files (PPC asm guarded out with #ifndef TARGET_PC).
+# Desktop uses the in-game NES emulator (ks_nes + fixNES wrapper). The 3DS
+# port leaves it excluded (0.8.2 behavior): the emulator isn't ported yet
+# and the files need desktop-only GX/OS symbols.
+if(NOT PC_PLATFORM_3DS)
+list(APPEND GAME_CXX_SOURCES
+    ${DECOMP_ROOT}/src/static/Famicom/famicom.cpp
+    ${DECOMP_ROOT}/src/static/Famicom/famicom_nesinfo.cpp
+    ${DECOMP_ROOT}/src/static/Famicom/ks_nes_core.cpp
+    ${DECOMP_ROOT}/src/static/Famicom/ks_nes_draw.cpp
+)
+endif()
+
 # Exclude emu64_print.cpp (it's #included directly from emu64.c, not a standalone file)
 list(FILTER GAME_CXX_SOURCES EXCLUDE REGEX ".*/emu64_print\\.cpp$")
 
@@ -358,6 +373,10 @@ set(PC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_card.c        # memory card
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_m_card.c      # memory card (game side)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_settings.c    # settings (SDL apply-block gated out)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_menu_util.c   # title/pause/settings menu helpers
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_text_draw.c   # text rendering for menus
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_settings_menu.c # in-game settings overlay
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_pause_menu.c  # pause overlay
     # 3DS bring-up glue: typed platform globals + no-op GX/VI/PAD/AI stubs so the
     # game links and boots with rendering/audio/input inert (replaced incrementally).
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_glue.c
@@ -390,14 +409,60 @@ set(PC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_model_viewer.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_texture_pack.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_settings.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_pause_menu.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_settings_menu.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_menu_util.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_text_draw.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_keybindings.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_overlay.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_nes_fixnes.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_stubs.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_stubs_cpp.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_assets.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_disc.c
 )
 endif()
+
+# =============================================================================
+# fixNES — vendored NES emulator (MIT License, by FIX94)
+# =============================================================================
+set(FIXNES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/lib/fixnes)
+file(GLOB FIXNES_MAPPER_SOURCES ${FIXNES_DIR}/mapper/*.c)
+set(FIXNES_SOURCES
+    ${FIXNES_DIR}/cpu.c
+    ${FIXNES_DIR}/ppu.c
+    ${FIXNES_DIR}/apu.c
+    ${FIXNES_DIR}/mem.c
+    ${FIXNES_DIR}/input.c
+    ${FIXNES_DIR}/mapper.c
+    ${FIXNES_DIR}/mapperList.c
+    ${FIXNES_DIR}/vrc_irq.c
+    ${FIXNES_DIR}/audio.c
+    ${FIXNES_DIR}/fm2play.c
+    ${FIXNES_DIR}/audio_fds.c
+    ${FIXNES_DIR}/audio_mmc5.c
+    ${FIXNES_DIR}/audio_vrc6.c
+    ${FIXNES_DIR}/audio_vrc7.c
+    ${FIXNES_DIR}/audio_n163.c
+    ${FIXNES_DIR}/audio_s5b.c
+    ${FIXNES_MAPPER_SOURCES}
+)
+# fixNES compile flags: optimize for performance (third-party code, no decomp UB),
+# enable inlining (critical for cycle-by-cycle emulation), lower APU frequency
+set_source_files_properties(${FIXNES_SOURCES}
+    PROPERTIES
+    COMPILE_OPTIONS "-w;-O2"
+    COMPILE_DEFINITIONS "COL_TEX_BSWAP;COL_GL_BSWAP;DO_INLINE_ATTRIBS=1"
+)
+# Also optimize the fixNES wrapper (frame loop is hot)
+# Note: DO NOT set DO_INLINE_ATTRIBS here — the always_inline functions (cpuCycle etc)
+# are in separate TUs and can't be inlined across files. They'll be inlined within
+# their own .c files where -O2 + DO_INLINE_ATTRIBS is set.
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/pc_nes_fixnes.c
+    PROPERTIES
+    COMPILE_OPTIONS "-Wall;-Wextra;-O2;-Wno-unused-parameter"
+    COMPILE_DEFINITIONS ""
+)
 
 # Rename game's main() to ac_entry() to avoid conflict with PC main() and game_main(GAME*)
 set_source_files_properties(
@@ -455,6 +520,16 @@ set_source_files_properties(${_JAUDIO_C_FILES}
     PROPERTIES COMPILE_OPTIONS "${DECOMP_C11_WARN_FLAGS}"
 )
 
+# Other decomp .c files with PC-port additions that use C99/C11 features
+# (for-loop declarations etc). gnu89 rejects these, so override to gnu11.
+set(DECOMP_C11_EXTRA_FILES
+    "${DECOMP_ROOT}/src/actor/ac_animal_logo.c"
+    "${DECOMP_ROOT}/src/famicom_emu.c"
+)
+set_source_files_properties(${DECOMP_C11_EXTRA_FILES}
+    PROPERTIES COMPILE_OPTIONS "${DECOMP_C11_WARN_FLAGS}"
+)
+
 set_source_files_properties(${GAME_CXX_SOURCES}
     PROPERTIES COMPILE_OPTIONS "${DECOMP_CXX_WARN_FLAGS}"
 )
@@ -507,6 +582,7 @@ endif()
 # =============================================================================
 add_executable(ac_pc
     ${PC_SOURCES}
+    ${FIXNES_SOURCES}
     ${GAME_C_SOURCES}
     ${GAME_CXX_SOURCES}
     ${RC_FILE}

@@ -839,7 +839,9 @@ static void aMR_SetFirstScale(FTR_ACTOR* ftr_actor) {
     }
 
     ftr_actor->birth_anim_counter = 0;
+    ftr_actor->birth_anim_counter_f = 0.0f;
     ftr_actor->dust_timer = 0;
+    ftr_actor->dust_timer_f = 0.0f;
 }
 
 static void aMR_DeleteFurnitureBank(u16 ftr_no) {
@@ -1800,6 +1802,7 @@ static void My_Room_Actor_ct(ACTOR* actorx, GAME* game) {
     aMR_SecureFurnitureBank(my_room, game);
     aMR_InitHaniwaOnTable(actorx);
     my_room->state = 0;
+    my_room->clock_info.phase_frame = (f32)(play->game_frame % 120);
     aMR_InitFurnitureBankTable();
     aMR_MakeFurnitureActor(actorx, play, mCoBG_LAYER0);
     aMR_MakeFurnitureActor(actorx, play, mCoBG_LAYER1);
@@ -2108,19 +2111,11 @@ static void aMR_FamicomEmuCommonMove(FTR_ACTOR* ftr_actor, ACTOR* actorx, GAME* 
     MY_ROOM_ACTOR* my_room = (MY_ROOM_ACTOR*)actorx;
 
     if (ftr_actor->switch_changed_flag) {
-#ifdef TARGET_PC
-        /* NES emulators are not implemented on PC — show "no data" message and return */
-        if (mMsg_Check_MainHide(mMsg_Get_base_window_p())) {
-            my_room->requested_msg_type = aMR_MSG_STATE_NO_PACK_NO_DATA;
-            my_room->room_msg_flag = TRUE;
-        }
-#else
         if (rom_no == 0) {
             aMR_RequestStartEmu_MemoryC(my_room, ftr_actor, 0);
         } else {
             aMR_RequestStartEmu(my_room, ftr_actor, rom_no, agb_rom_no);
         }
-#endif
     }
 }
 

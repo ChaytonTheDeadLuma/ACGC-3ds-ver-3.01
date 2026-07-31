@@ -59,17 +59,6 @@ void pc_audio_start_producer_thread(void) {
     }
 }
 
-/* --- Per-category volume (called from game thread before Na_GameFrame) --- */
-void pc_audio_update_volumes(void) {
-    extern float pc_bgm_volume_scale, pc_se_volume_scale, pc_voice_volume_scale;
-    extern void Na_PC_ApplyVolumes(void);
-
-    pc_bgm_volume_scale  = (float)g_pc_settings.bgm_volume  / 100.0f;
-    pc_se_volume_scale   = (float)g_pc_settings.sfx_volume   / 100.0f;
-    pc_voice_volume_scale = (float)g_pc_settings.voice_volume / 100.0f;
-    Na_PC_ApplyVolumes();
-}
-
 /* --- SDL audio callback (runs on SDL's audio device thread) --- */
 static void pc_audio_callback(void* userdata, Uint8* stream, int len) {
     s16* out = (s16*)stream;
@@ -91,10 +80,8 @@ static void pc_audio_callback(void* userdata, Uint8* stream, int len) {
     int copy = (avail < total_samples) ? avail : total_samples;
     copy &= ~1;
 
-    int mv = g_pc_settings.master_volume; /* 0-100 */
     for (int i = 0; i < copy; i++) {
-        s32 sample = (s32)ring_buffer[(rp + i) & RING_BUF_MASK] >> 1;
-        out[i] = (s16)(sample * mv / 100);
+        out[i] = ring_buffer[(rp + i) & RING_BUF_MASK];
     }
     if (copy < total_samples) {
         memset(&out[copy], 0, (total_samples - copy) * sizeof(s16));
@@ -142,8 +129,15 @@ void AIInitDMA(u32 addr, u32 size) {
         n_samples = free & ~1u;
     }
 
+    int vol = g_pc_settings.master_volume;
+    if (vol < 0)   vol = 0;
+    if (vol > 100) vol = 100;
+
     for (u32 i = 0; i < n_samples; i++) {
-        ring_buffer[(wp + i) & RING_BUF_MASK] = src[i];
+        int s = ((int)src[i] * vol) / 100;
+        if (s >  32767) s =  32767;
+        if (s < -32768) s = -32768;
+        ring_buffer[(wp + i) & RING_BUF_MASK] = (s16)s;
     }
 
     SDL_MemoryBarrierRelease();
@@ -156,6 +150,11 @@ void AIStartDMA(void) {
 
 void AIStopDMA(void) {
     if (audio_device != 0) SDL_PauseAudioDevice(audio_device, 1);
+}
+
+void pc_audio_set_paused(int paused) {
+    /* Currently unused */
+    if (audio_device != 0) SDL_PauseAudioDevice(audio_device, paused ? 1 : 0);
 }
 
 u32  AIGetDMAStartAddr(void) { return 0; }

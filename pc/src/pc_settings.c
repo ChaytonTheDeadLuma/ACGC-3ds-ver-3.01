@@ -7,6 +7,7 @@ PCSettings g_pc_settings = {
     .window_height = PC_SCREEN_HEIGHT,
     .fullscreen    = 0,
     .vsync         = 0,
+    .max_fps       = 60,
     .msaa          = 0,
     .preload_textures = 0,
     .frameskip = 0,
@@ -22,6 +23,8 @@ PCSettings g_pc_settings = {
     .window_size   = 2,    /* 640x480 default */
     .scale_mode    = 0,
     .acre_render   = 1,    /* center+NSEW (5 acres) */
+    .disable_resetti = 0,
+    .nes_aspect = 1,
 };
 
 static const char* SETTINGS_FILE = "settings.ini";
@@ -37,6 +40,9 @@ static const char* DEFAULT_SETTINGS =
     "\n"
     "# Vertical sync: 0 = off, 1 = on\n"
     "vsync = 0\n"
+    "\n"
+    "# Max FPS: 60, 120, 180, 240, or 0 for unlimited\n"
+    "max_fps = 60\n"
     "\n"
     "# Anti-aliasing samples: 0 = off, 2, 4, or 8\n"
     "msaa = 0\n"
@@ -75,6 +81,12 @@ static const char* DEFAULT_SETTINGS =
     "# Camera zoom (L + D-pad): 0 = off, 1 = on\n"
     "zoom_enabled = 1\n"
     "\n"
+    "# Disable Mr. Resetti: 0 = normal, 1 = disable\n"
+    "disable_resetti = 0\n"
+    "\n"
+    "# NES emulator aspect ratio: 0 = stretch to fullscreen, 1 = 4:3 pillarbox\n"
+    "nes_aspect = 1\n"
+    "\n"
     "[Debug]\n"
     "# Verbose logging: 0 = off, 1 = on (log to console)\n"
     "verbose = 0\n";
@@ -103,6 +115,10 @@ static void apply_setting(const char* key, const char* value) {
         if (val >= 0 && val <= 2) g_pc_settings.fullscreen = val;
     } else if (strcmp(key, "vsync") == 0) {
         if (val == 0 || val == 1) g_pc_settings.vsync = val;
+    } else if (strcmp(key, "max_fps") == 0) {
+        if (val == 0 || val == 60 || val == 120 || val == 180 || val == 240) {
+            g_pc_settings.max_fps = val;
+        }
     } else if (strcmp(key, "msaa") == 0) {
         if (val == 0 || val == 2 || val == 4 || val == 8)
             g_pc_settings.msaa = val;
@@ -138,8 +154,31 @@ static void apply_setting(const char* key, const char* value) {
         if (val == 0 || val == 1) g_pc_settings.zoom_enabled = val;
     } else if (strcmp(key, "acre_render") == 0) {
         if (val >= 0 && val <= 2) g_pc_settings.acre_render = val;
+    } else if (strcmp(key, "disable_resetti") == 0) {
+        if (val == 0 || val == 1) g_pc_settings.disable_resetti = val;
+    } else if (strcmp(key, "nes_aspect") == 0) {
+        if (val == 0 || val == 1) g_pc_settings.nes_aspect = val;
     }
 }
+
+#ifndef PC_PLATFORM_3DS
+static void apply_frame_limit_setting(void) {
+    int max_fps;
+
+    if (g_pc_frame_limit_override >= 0) {
+        g_pc_settings.max_fps = g_pc_frame_limit_override;
+        g_pc_frame_limit_override = -1;
+    }
+
+    max_fps = g_pc_settings.max_fps;
+
+    if (max_fps <= 0) {
+        g_frame_limiter = 0;
+    } else {
+        g_frame_limiter = (u32)max_fps;
+    }
+}
+#endif
 
 static void write_defaults(const char* path) {
     FILE* f = fopen(path, "w");
@@ -165,6 +204,9 @@ void pc_settings_save(void) {
     fprintf(f, "\n");
     fprintf(f, "# Vertical sync: 0 = off, 1 = on\n");
     fprintf(f, "vsync = %d\n", g_pc_settings.vsync);
+    fprintf(f, "\n");
+    fprintf(f, "# Max FPS: 60, 120, 180, 240, or 0 for unlimited\n");
+    fprintf(f, "max_fps = %d\n", g_pc_settings.max_fps);
     fprintf(f, "\n");
     fprintf(f, "# Anti-aliasing samples: 0 = off, 2, 4, or 8\n");
     fprintf(f, "msaa = %d\n", g_pc_settings.msaa);
@@ -199,11 +241,110 @@ void pc_settings_save(void) {
     fprintf(f, "show_fps = %d\n", g_pc_settings.show_fps);
     fprintf(f, "zoom_enabled = %d\n", g_pc_settings.zoom_enabled);
     fprintf(f, "\n");
+    fprintf(f, "# Disable Mr. Resetti: 0 = normal, 1 = disable\n");
+    fprintf(f, "disable_resetti = %d\n", g_pc_settings.disable_resetti);
+    fprintf(f, "\n");
+    fprintf(f, "# NES emulator aspect ratio: 0 = stretch to fullscreen, 1 = 4:3 pillarbox\n");
+    fprintf(f, "nes_aspect = %d\n", g_pc_settings.nes_aspect);
+    fprintf(f, "\n");
     fprintf(f, "[Debug]\n");
     fprintf(f, "verbose = %d\n", g_pc_settings.verbose);
     fclose(f);
     printf("[Settings] Saved %s\n", SETTINGS_FILE);
 }
+
+/* Accessor for TUs that can't include pc_settings.h (pc_nes_fixnes.c). */
+int pc_settings_get_nes_aspect(void) {
+    return g_pc_settings.nes_aspect;
+}
+
+#ifndef PC_PLATFORM_3DS
+/* --- Resolution preset table (shared) ---
+ * Ordered by width then height. The desktop's native size is injected at
+ * first use (de-duplicated against the static list) so the user can snap
+ * to whatever their monitor is running. Multiple presets share widths now
+ * (e.g. 1280x720 vs 1280x960), so cycling is index-based rather than the
+ * old width-comparison. */
+#define RES_MAX 32
+static int res_w_tbl[RES_MAX];
+static int res_h_tbl[RES_MAX];
+static int res_count = 0;
+
+static void add_preset(int w, int h) {
+    if (res_count >= RES_MAX) return;
+    for (int i = 0; i < res_count; i++) {
+        if (res_w_tbl[i] == w && res_h_tbl[i] == h) return; /* de-dupe */
+    }
+    int at = res_count;
+    for (int i = 0; i < res_count; i++) {
+        if (res_w_tbl[i] > w || (res_w_tbl[i] == w && res_h_tbl[i] > h)) {
+            at = i;
+            break;
+        }
+    }
+    for (int i = res_count; i > at; i--) {
+        res_w_tbl[i] = res_w_tbl[i - 1];
+        res_h_tbl[i] = res_h_tbl[i - 1];
+    }
+    res_w_tbl[at] = w;
+    res_h_tbl[at] = h;
+    res_count++;
+}
+
+static void ensure_presets(void) {
+    if (res_count > 0) return;
+    /* 4:3 */
+    add_preset(640,  480);
+    add_preset(800,  600);
+    add_preset(960,  720);
+    add_preset(1024, 768);
+    add_preset(1152, 864);
+    add_preset(1280, 960);
+    add_preset(1400, 1050);
+    add_preset(1600, 1200);
+    /* 16:9 */
+    add_preset(1280, 720);
+    add_preset(1366, 768);
+    add_preset(1600, 900);
+    add_preset(1920, 1080);
+    add_preset(2560, 1440);
+    add_preset(3840, 2160);
+    /* Desktop native (inserted sorted, de-duped against the list above). */
+    SDL_DisplayMode mode;
+    if (SDL_GetDesktopDisplayMode(0, &mode) == 0) {
+        add_preset(mode.w, mode.h);
+    }
+}
+
+/* Find the closest preset by total pixel count. Used when the caller's
+ * current (w, h) isn't in the list (e.g. custom settings.ini value). */
+static int nearest_index(int w, int h) {
+    long long want = (long long)w * h;
+    int best = 0;
+    long long best_diff = (long long)1 << 62;
+    for (int i = 0; i < res_count; i++) {
+        long long diff = (long long)res_w_tbl[i] * res_h_tbl[i] - want;
+        if (diff < 0) diff = -diff;
+        if (diff < best_diff) { best_diff = diff; best = i; }
+    }
+    return best;
+}
+
+void pc_settings_cycle_resolution(int* width, int* height, int dir) {
+    ensure_presets();
+    int cur = -1;
+    for (int i = 0; i < res_count; i++) {
+        if (res_w_tbl[i] == *width && res_h_tbl[i] == *height) { cur = i; break; }
+    }
+    if (cur < 0) cur = nearest_index(*width, *height);
+
+    if (dir > 0 && cur < res_count - 1) cur++;
+    else if (dir < 0 && cur > 0) cur--;
+
+    *width  = res_w_tbl[cur];
+    *height = res_h_tbl[cur];
+}
+#endif
 
 /* Window size preset table: {width, height} */
 static const int s_window_presets[5][2] = {
@@ -238,6 +379,7 @@ void pc_settings_apply(void) {
     }
 
     SDL_GL_SetSwapInterval(g_pc_settings.vsync);
+    apply_frame_limit_setting();
 #endif
 
     /* Apply fps_target to the global used by the frame pacing system */
@@ -258,6 +400,9 @@ void pc_settings_load(void) {
     FILE* f = fopen(SETTINGS_FILE, "r");
     if (!f) {
         write_defaults(SETTINGS_FILE);
+#ifndef PC_PLATFORM_3DS
+        apply_frame_limit_setting();
+#endif
         printf("[Settings] Created default %s\n", SETTINGS_FILE);
         return;
     }
@@ -287,10 +432,12 @@ void pc_settings_load(void) {
     {
         int ti = g_pc_settings.fps_target;
         if (ti < 0 || ti > 6) ti = 0;
-        extern int g_pc_fps_target;
         const int fps_hz[7] = {60, 50, 40, 30, 20, 0, 60};
         g_pc_fps_target = fps_hz[ti];
     }
+#ifndef PC_PLATFORM_3DS
+    apply_frame_limit_setting();
+#endif
     printf("[Settings] Loaded %s: %dx%d fullscreen=%d vsync=%d msaa=%d preload=%d fps_target=%d render_scale=%d\n",
            SETTINGS_FILE, g_pc_settings.window_width, g_pc_settings.window_height,
            g_pc_settings.fullscreen, g_pc_settings.vsync, g_pc_settings.msaa,

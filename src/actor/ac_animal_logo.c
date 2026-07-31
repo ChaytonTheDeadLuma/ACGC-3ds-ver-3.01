@@ -23,6 +23,8 @@
 #include "m_flashrom.h"
 #ifdef PC_ENHANCEMENTS
 #include "pc_settings.h"
+#include "pc_settings_menu.h"
+#include "pc_menu_util.h"
 #include "main.h"
 #include <stdio.h>
 #endif
@@ -121,6 +123,12 @@ static void aAL_actor_ct(ACTOR* actor, GAME* game) {
 
 static void aAL_actor_dt(ACTOR* actor, GAME* game) {
   ANIMAL_LOGO_ACTOR* logo_actor = (ANIMAL_LOGO_ACTOR*)actor;
+
+#ifdef TARGET_PC
+  /* Stop blocking pause once the title actor is gone. */
+  { extern int g_pc_title_main_menu_visible;
+    g_pc_title_main_menu_visible = 0; }
+#endif
 
   if (Common_Get(clip.animal_logo_clip) != NULL) {
     zelda_free(Common_Get(clip.animal_logo_clip));
@@ -224,9 +232,9 @@ static void aAL_logo_in(ANIMAL_LOGO_ACTOR* actor, GAME* game) {
 
 static void aAL_back_fadein(ANIMAL_LOGO_ACTOR* actor, GAME* game) {
   if (aAL_chk_start_key2(actor, game) == FALSE) {
-    s16 opacity = actor->back_opacity;
-    opacity += aAL_BACK_FADEIN_RATE;
-    
+    float opacity = actor->back_opacity;
+    opacity += game->graph->dt_num_60fps_frames * aAL_BACK_FADEIN_RATE;
+
     if (opacity > aAL_BACK_FADEIN_MAX) {
       opacity = aAL_BACK_FADEIN_MAX;
       aAL_setupAction(actor, game, aAL_ACTION_START_KEY_CHK_START);
@@ -246,11 +254,11 @@ static void aAL_game_start_wait(ANIMAL_LOGO_ACTOR* actor, GAME* game) {
   GAME_PLAY* play = (GAME_PLAY*)game;
   f32 start_opacity;
   s16 t;
-  s16 new_opacity_timer;
+  float new_opacity_timer;
 
   new_opacity_timer = actor->start_opacity_timer;
-  new_opacity_timer += (s16)(32768.0f / (actor->start_opacity_timer > 0 ? 50.0f : 22.0f));
-  start_opacity = 127.5f * sin_s(new_opacity_timer) + 127.5f; // 127.5f + 127.5f * [0, 1] = [127.5f, 255.0f] (opacity)
+  new_opacity_timer += game->graph->dt_num_60fps_frames * (32768.0f / (actor->start_opacity_timer > 0 ? 50.0f : 22.0f));
+  start_opacity = 127.5f * sin_s((u16)new_opacity_timer) + 127.5f; // 127.5f + 127.5f * [0, 1] = [127.5f, 255.0f] (opacity)
 
   if (start_opacity > 255.0f) {
     start_opacity = 255.0f;
@@ -329,6 +337,7 @@ static void aAL_fade_out_start_wait_init(ANIMAL_LOGO_ACTOR* actor, GAME* game) {
 #ifdef PC_ENHANCEMENTS
 static void aAL_pc_game_start_wait(ANIMAL_LOGO_ACTOR* actor, GAME* game) {
   GAME_PLAY* play = (GAME_PLAY*)game;
+  f32 dt = (f32)game->graph->dt_num_60fps_frames;
   u16 on_btn = gamePT->pads[PAD0].on.button;
   s8 stick_y = gamePT->pads[PAD0].now.stick_y;
 
@@ -341,125 +350,72 @@ static void aAL_pc_game_start_wait(ANIMAL_LOGO_ACTOR* actor, GAME* game) {
   }
 
   /* Debounce */
-  if (actor->pc_cursor_cooldown > 0) {
-    actor->pc_cursor_cooldown--;
+  if (actor->pc_cursor_cooldown > 0.0f) {
+    actor->pc_cursor_cooldown -= dt;
+    if (actor->pc_cursor_cooldown < 0.0f) {
+      actor->pc_cursor_cooldown = 0.0f;
+    }
   }
 
   if (actor->pc_options_open) {
     s8 stick_x = gamePT->pads[PAD0].now.stick_x;
-    int changed = 0;
 
-    /* START to save, apply, and close */
-    if (on_btn & BUTTON_START) {
-      pc_settings_save();
-      pc_settings_apply();
-      actor->pc_options_open = 0;
-      actor->pc_cursor_cooldown = 10;
-      return;
-    }
-
-    /* B to discard and close */
-    if (on_btn & BUTTON_B) {
-      pc_settings_load();
-      actor->pc_options_open = 0;
-      actor->pc_cursor_cooldown = 10;
-      return;
-    }
-
-    /* Up/down navigation within options (5 items: 0=res, 1=fs, 2=vsync, 3=msaa, 4=textures) */
-    if (actor->pc_cursor_cooldown == 0) {
-      if (stick_y > 30 || (on_btn & BUTTON_DUP)) {
-        if (actor->pc_options_sel > 0) { actor->pc_options_sel--; actor->pc_cursor_cooldown = 8; }
+    /* Drive the shared settings menu. It returns 0 when the user picks
+     * Back from the main settings page, which we treat as "close". */
+    if (actor->pc_cursor_cooldown <= 0.0f) {
+      if (on_btn & BUTTON_A || on_btn & BUTTON_START) {
+        if (!pc_settings_menu_confirm()) actor->pc_options_open = 0;
+        actor->pc_cursor_cooldown = 10.0f;
+      } else if (on_btn & BUTTON_B) {
+        if (!pc_settings_menu_cancel()) actor->pc_options_open = 0;
+        actor->pc_cursor_cooldown = 10.0f;
+      } else if (stick_y > 30 || (on_btn & BUTTON_DUP)) {
+        pc_settings_menu_nav_up();   actor->pc_cursor_cooldown = 8.0f;
       } else if (stick_y < -30 || (on_btn & BUTTON_DDOWN)) {
-        if (actor->pc_options_sel < 4) { actor->pc_options_sel++; actor->pc_cursor_cooldown = 8; }
-      }
-
-      /* Left/right to change values */
-      /* Resolution presets — custom .ini values snap to nearest on left/right */
-      {
-        static const int res_w[] = { 640, 960, 1280, 1600, 1920, 2560, 3840 };
-        static const int res_h[] = { 480, 720,  720,  900, 1080, 1440, 2160 };
-        enum { RES_COUNT = 7 };
-
-      if (stick_x > 30 || (on_btn & BUTTON_DRIGHT)) {
-        changed = 1; actor->pc_cursor_cooldown = 8;
-        switch (actor->pc_options_sel) {
-          case 0: { /* Resolution — cycle up */
-            int i;
-            for (i = 0; i < RES_COUNT - 1; i++) {
-              if (g_pc_settings.window_width <= res_w[i]) break;
-            }
-            if (i < RES_COUNT - 1) i++;
-            g_pc_settings.window_width = res_w[i];
-            g_pc_settings.window_height = res_h[i];
-          } break;
-          case 1: g_pc_settings.fullscreen = (g_pc_settings.fullscreen + 1) % 3; break;
-          case 2: g_pc_settings.vsync = !g_pc_settings.vsync; break;
-          case 3: { /* MSAA cycle up: 0→2→4→8 */
-            if (g_pc_settings.msaa == 0) g_pc_settings.msaa = 2;
-            else if (g_pc_settings.msaa < 8) g_pc_settings.msaa *= 2;
-          } break;
-          case 4: { /* Textures cycle up: 0→1→2 */
-            if (g_pc_settings.preload_textures < 2) g_pc_settings.preload_textures++;
-          } break;
-        }
+        pc_settings_menu_nav_down(); actor->pc_cursor_cooldown = 8.0f;
+      } else if (stick_x > 30 || (on_btn & BUTTON_DRIGHT)) {
+        pc_settings_menu_nav_right(); actor->pc_cursor_cooldown = 8.0f;
       } else if (stick_x < -30 || (on_btn & BUTTON_DLEFT)) {
-        changed = 1; actor->pc_cursor_cooldown = 8;
-        switch (actor->pc_options_sel) {
-          case 0: { /* Resolution — cycle down */
-            int i;
-            for (i = RES_COUNT - 1; i > 0; i--) {
-              if (g_pc_settings.window_width >= res_w[i]) break;
-            }
-            if (i > 0) i--;
-            g_pc_settings.window_width = res_w[i];
-            g_pc_settings.window_height = res_h[i];
-          } break;
-          case 1: g_pc_settings.fullscreen = (g_pc_settings.fullscreen + 2) % 3; break;
-          case 2: g_pc_settings.vsync = !g_pc_settings.vsync; break;
-          case 3: { /* MSAA cycle down: 8→4→2→0 */
-            if (g_pc_settings.msaa > 2) g_pc_settings.msaa /= 2;
-            else g_pc_settings.msaa = 0;
-          } break;
-          case 4: { /* Textures cycle down: 2→1→0 */
-            if (g_pc_settings.preload_textures > 0) g_pc_settings.preload_textures--;
-          } break;
-        }
+        pc_settings_menu_nav_left(); actor->pc_cursor_cooldown = 8.0f;
       }
-      } /* end resolution presets block */
     }
-    (void)changed;
     return;
   }
 
-  /* Main menu navigation */
-  if (actor->pc_cursor_cooldown == 0) {
+  /* Main menu navigation (3 items: Start / Options / Quit) */
+  if (actor->pc_cursor_cooldown <= 0.0f) {
     if (stick_y > 30 || (on_btn & BUTTON_DUP)) {
       if (actor->pc_menu_sel > 0) {
         actor->pc_menu_sel--;
-        actor->pc_cursor_cooldown = 10;
+        actor->pc_cursor_cooldown = 10.0f;
       }
     } else if (stick_y < -30 || (on_btn & BUTTON_DDOWN)) {
-      if (actor->pc_menu_sel < 1) {
+      if (actor->pc_menu_sel < 2) {
         actor->pc_menu_sel++;
-        actor->pc_cursor_cooldown = 10;
+        actor->pc_cursor_cooldown = 10.0f;
       }
     }
   }
 
   /* Select */
   if (on_btn & (BUTTON_A | BUTTON_START)) {
-    if (actor->pc_menu_sel == 0) {
-      /* Start Game */
-      if (mLd_CheckStartFlag() == TRUE &&
-          aAL_wipe_end_check(game) == TRUE &&
-          mTD_tdemo_button_ok_check()) {
-        aAL_setupAction(actor, game, aAL_ACTION_FADE_OUT_START);
-      }
-    } else {
-      /* Options */
-      actor->pc_options_open = 1;
-      actor->pc_cursor_cooldown = 10;
+    switch (actor->pc_menu_sel) {
+      case 0: /* Start Game */
+        if (mLd_CheckStartFlag() == TRUE &&
+            aAL_wipe_end_check(game) == TRUE &&
+            mTD_tdemo_button_ok_check()) {
+          aAL_setupAction(actor, game, aAL_ACTION_FADE_OUT_START);
+        }
+        break;
+      case 1: /* Options */
+        actor->pc_options_open = 1;
+        actor->pc_cursor_cooldown = 10.0f;
+        pc_settings_menu_enter();
+        break;
+      case 2: /* Quit Game */
+        g_pc_running = 0;
+        actor->pc_cursor_cooldown = 10.0f;
+        break;
     }
   }
 }
@@ -505,7 +461,7 @@ static void aAL_actor_move(ACTOR* actor, GAME* game) {
 
   lbRTC_Sampling();
   if (logo_actor->title_timer > 0) {
-    logo_actor->title_timer--;
+    logo_actor->title_timer -= game->graph->dt_num_60fps_frames;
   }
 
   (*logo_actor->action_proc)(logo_actor, game);
@@ -518,7 +474,7 @@ static void aAL_copyright_draw(ANIMAL_LOGO_ACTOR* actor, GRAPH* graph) {
 
   Gfx* gfx;
 
-  actor->copyright_opacity += aAL_COPYRIGHT_ALPHA_RATE;
+  actor->copyright_opacity += graph->dt_num_60fps_frames * aAL_COPYRIGHT_ALPHA_RATE;
   if (actor->copyright_opacity >= 255) {
     actor->copyright_opacity = 255;
   }
@@ -526,7 +482,7 @@ static void aAL_copyright_draw(ANIMAL_LOGO_ACTOR* actor, GRAPH* graph) {
   OPEN_DISP(graph);
 
   gfx = NOW_FONT_DISP;
-  gDPSetPrimColor(gfx++, 0, 255, 40, 40, 45, actor->copyright_opacity);
+  gDPSetPrimColor(gfx++, 0, 255, 40, 40, 45, (int)actor->copyright_opacity);
   gDPSetEnvColor(gfx++, 210, 210, 215, 0);
   gDPSetOtherMode(gfx++, G_AD_DISABLE | G_CD_DISABLE | G_CK_NONE | G_TC_FILT | G_TF_POINT | G_TT_NONE | G_TL_TILE | G_TD_CLAMP | G_TP_NONE | G_CYC_1CYCLE | G_PM_NPRIMITIVE, G_AC_THRESHOLD | G_ZS_PRIM | G_RM_CLD_SURF | G_RM_CLD_SURF2);
   gSPLoadGeometryMode(gfx++, 0);
@@ -607,7 +563,7 @@ static void aAL_copyright_draw(ANIMAL_LOGO_ACTOR* actor, GRAPH* graph) {
     };
     // clang-format on
 
-    actor->copyright_opacity += aAL_COPYRIGHT_ALPHA_RATE;
+    actor->copyright_opacity += graph->dt_num_60fps_frames * aAL_COPYRIGHT_ALPHA_RATE;
     if (actor->copyright_opacity >= 255) {
         actor->copyright_opacity = 255;
     }
@@ -619,7 +575,7 @@ static void aAL_copyright_draw(ANIMAL_LOGO_ACTOR* actor, GRAPH* graph) {
     Matrix_translate(32.0f, -1376.0f, 0.0f, MTX_MULT);
     Matrix_scale(0.16208267f, 0.16208267f, 0.16208267f, MTX_MULT);
     gSPMatrix(FONT_DISP++, _Matrix_to_Mtx_new(graph), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-    gDPSetPrimColor(FONT_DISP++, 0, 255, 255, 255, 255, actor->copyright_opacity);
+    gDPSetPrimColor(FONT_DISP++, 0, 255, 255, 255, 255, (int)actor->copyright_opacity);
     gSPDisplayList(FONT_DISP++, init_disp);
     gSPDisplayList(FONT_DISP++, logo_nin_copyT_model);
 
@@ -675,7 +631,7 @@ static void aAL_back_draw(GRAPH* graph, ANIMAL_LOGO_ACTOR* actor) {
 
   gfx = NOW_FONT_DISP;
   gSPMatrix(gfx++, _Matrix_to_Mtx_new(graph), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-  gDPSetPrimColor(gfx++, 0, 255, 80, 60, 0, actor->back_opacity);
+  gDPSetPrimColor(gfx++, 0, 255, 80, 60, 0, (int)actor->back_opacity);
   gSPDisplayList(gfx++, init_disp);
   gSPDisplayList(gfx++, logo_us_backA_model);
   gSPDisplayList(gfx++, logo_us_backB_model);
@@ -811,145 +767,12 @@ static void aAL_title_draw(GAME* game, ANIMAL_LOGO_ACTOR* actor) {
 }
 
 #ifdef PC_ENHANCEMENTS
-static void aAL_pc_options_draw(ANIMAL_LOGO_ACTOR* actor, GAME* game) {
-  GRAPH* graph = game->graph;
-  char buf[48];
-  int len;
-  f32 x = 80.0f;
-  f32 y = 68.0f;
-  f32 line_h = 16.0f;
-
-  /* Semi-transparent background behind options panel */
-  {
-    Gfx* gfx;
-    int x0 = 45, y0_bg = 58, x1 = 295, y1_bg = 196;
-    OPEN_DISP(graph);
-    gfx = NOW_FONT_DISP;
-    gDPPipeSync(gfx++);
-    gDPSetOtherMode(gfx++,
-      G_AD_DISABLE | G_CD_MAGICSQ | G_CK_NONE | G_TC_FILT |
-      G_TF_POINT | G_TT_NONE | G_TL_TILE | G_TD_CLAMP |
-      G_TP_NONE | G_CYC_1CYCLE | G_PM_NPRIMITIVE,
-      G_AC_NONE | G_ZS_PRIM | G_RM_XLU_SURF | G_RM_XLU_SURF2);
-    gDPSetCombineMode(gfx++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
-    gDPSetPrimColor(gfx++, 0, 0, 0, 0, 0, 160);
-    gfx = gfx_gSPTextureRectangle1(gfx,
-      x0 << 2, y0_bg << 2, x1 << 2, y1_bg << 2,
-      0, 0, 0, 0, 0);
-    gDPPipeSync(gfx++);
-    SET_FONT_DISP(gfx);
-    CLOSE_DISP(graph);
-  }
-
-  int sel = actor->pc_options_sel;
-  int item = 0;
-  static u8 str_arrow[] = { '>' };
-
-  /* Title */
-  {
-    static u8 str_title[] = { '-', ' ', 'O', 'p', 't', 'i', 'o', 'n', 's', ' ', '-' };
-    f32 tw = (f32)mFont_GetStringWidth(str_title, sizeof(str_title), TRUE);
-    mFont_SetLineStrings(game, str_title, sizeof(str_title),
-      (SCREEN_WIDTH_F - tw) * 0.5f, y,
-      255, 255, 255, 255, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  }
-  y += line_h * 1.2f;
-
-  /* Resolution */
-  len = sprintf(buf, "< %dx%d >", g_pc_settings.window_width, g_pc_settings.window_height);
-  {
-    static u8 lbl[] = { 'R', 'e', 's', 'o', 'l', 'u', 't', 'i', 'o', 'n' };
-    mFont_SetLineStrings(game, lbl, sizeof(lbl), x, y,
-      sel == item ? 255 : 180, sel == item ? 255 : 180, sel == item ? 255 : 180,
-      sel == item ? 255 : 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  }
-  mFont_SetLineStrings(game, (u8*)buf, len, 180.0f, y,
-    sel == item ? 255 : 180, sel == item ? 255 : 180, sel == item ? 255 : 180,
-    sel == item ? 255 : 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  if (sel == item) mFont_SetLineStrings(game, str_arrow, 1, x - 12.0f, y, 255, 255, 255, 255, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  item++; y += line_h;
-
-  /* Fullscreen */
-  {
-    const char* fs = g_pc_settings.fullscreen == 0 ? "< Windowed >" :
-                     g_pc_settings.fullscreen == 1 ? "< Fullscreen >" : "< Borderless >";
-    len = sprintf(buf, "%s", fs);
-  }
-  {
-    static u8 lbl[] = { 'D', 'i', 's', 'p', 'l', 'a', 'y' };
-    mFont_SetLineStrings(game, lbl, sizeof(lbl), x, y,
-      sel == item ? 255 : 180, sel == item ? 255 : 180, sel == item ? 255 : 180,
-      sel == item ? 255 : 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  }
-  mFont_SetLineStrings(game, (u8*)buf, len, 180.0f, y,
-    sel == item ? 255 : 180, sel == item ? 255 : 180, sel == item ? 255 : 180,
-    sel == item ? 255 : 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  if (sel == item) mFont_SetLineStrings(game, str_arrow, 1, x - 12.0f, y, 255, 255, 255, 255, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  item++; y += line_h;
-
-  /* VSync */
-  len = sprintf(buf, "< %s >", g_pc_settings.vsync ? "On" : "Off");
-  {
-    static u8 lbl[] = { 'V', 'S', 'y', 'n', 'c' };
-    mFont_SetLineStrings(game, lbl, sizeof(lbl), x, y,
-      sel == item ? 255 : 180, sel == item ? 255 : 180, sel == item ? 255 : 180,
-      sel == item ? 255 : 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  }
-  mFont_SetLineStrings(game, (u8*)buf, len, 180.0f, y,
-    sel == item ? 255 : 180, sel == item ? 255 : 180, sel == item ? 255 : 180,
-    sel == item ? 255 : 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  if (sel == item) mFont_SetLineStrings(game, str_arrow, 1, x - 12.0f, y, 255, 255, 255, 255, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  item++; y += line_h;
-
-  /* MSAA */
-  if (g_pc_settings.msaa > 0)
-    len = sprintf(buf, "< %dx >", g_pc_settings.msaa);
-  else
-    len = sprintf(buf, "< Off >");
-  {
-    static u8 lbl[] = { 'M', 'S', 'A', 'A' };
-    mFont_SetLineStrings(game, lbl, sizeof(lbl), x, y,
-      sel == item ? 255 : 180, sel == item ? 255 : 180, sel == item ? 255 : 180,
-      sel == item ? 255 : 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  }
-  mFont_SetLineStrings(game, (u8*)buf, len, 180.0f, y,
-    sel == item ? 255 : 180, sel == item ? 255 : 180, sel == item ? 255 : 180,
-    sel == item ? 255 : 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  if (sel == item) mFont_SetLineStrings(game, str_arrow, 1, x - 12.0f, y, 255, 255, 255, 255, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  item++; y += line_h;
-
-  /* Textures */
-  {
-    const char* tp = g_pc_settings.preload_textures == 0 ? "< On Demand >" :
-                     g_pc_settings.preload_textures == 1 ? "< Preload >" : "< Preload&Cache >";
-    len = sprintf(buf, "%s", tp);
-  }
-  {
-    static u8 lbl[] = { 'T', 'e', 'x', 't', 'u', 'r', 'e', 's' };
-    mFont_SetLineStrings(game, lbl, sizeof(lbl), x, y,
-      sel == item ? 255 : 180, sel == item ? 255 : 180, sel == item ? 255 : 180,
-      sel == item ? 255 : 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  }
-  mFont_SetLineStrings(game, (u8*)buf, len, 180.0f, y,
-    sel == item ? 255 : 180, sel == item ? 255 : 180, sel == item ? 255 : 180,
-    sel == item ? 255 : 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  if (sel == item) mFont_SetLineStrings(game, str_arrow, 1, x - 12.0f, y, 255, 255, 255, 255, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  y += line_h * 1.5f;
-
-  /* Hints */
-  {
-    static u8 str_save[] = { 'S', 'T', 'A', 'R', 'T', ':', ' ', 'S', 'a', 'v', 'e' };
-    static u8 str_back[] = { 'B', ':', ' ', 'B', 'a', 'c', 'k' };
-    mFont_SetLineStrings(game, str_save, sizeof(str_save), x, y, 255, 255, 255, 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-    mFont_SetLineStrings(game, str_back, sizeof(str_back), 190.0f, y, 255, 255, 255, 160, FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-  }
-}
-
 static void aAL_pc_menu_draw(ANIMAL_LOGO_ACTOR* actor, GAME* game) {
   GRAPH* graph = game->graph;
   int td = actor->titledemo_no;
 
-  /* Reset modelview to identity — title_draw leaves it transformed */
+  /* pc_text_draw emits modelview-transformed verts, but title_draw left the
+   * modelview transformed; reset it to identity first. */
   {
     Gfx* gfx;
     OPEN_DISP(graph);
@@ -966,46 +789,35 @@ static void aAL_pc_menu_draw(ANIMAL_LOGO_ACTOR* actor, GAME* game) {
   static const u32 dim_g[5] = {  40,  50,  40,  50,  50 };
   static const u32 dim_b[5] = {  40,  30,  60,  70,  60 };
 
-  static u8 str_start[] = { 'S', 't', 'a', 'r', 't', ' ', 'G', 'a', 'm', 'e' };
-  static u8 str_options[] = { 'O', 'p', 't', 'i', 'o', 'n', 's' };
-  static u8 str_arrow[] = { '>' };
+  static const char* const labels[3] = { "Start Game", "Options", "Quit Game" }; // me when const
 
-  f32 start_w = (f32)mFont_GetStringWidth(str_start, sizeof(str_start), TRUE);
-  f32 opt_w = (f32)mFont_GetStringWidth(str_options, sizeof(str_options), TRUE);
-  f32 start_x = (SCREEN_WIDTH_F - start_w) * 0.5f;
-  f32 opt_x = (SCREEN_WIDTH_F - opt_w) * 0.5f;
-  f32 y0 = 135.0f;
-  f32 y1 = 153.0f;
+  f32 y_base = 135.0f;
+  f32 line_h = 18.0f;
   int sel = actor->pc_menu_sel;
 
-  /* "Start Game" */
-  mFont_SetLineStrings(game, str_start, sizeof(str_start), start_x, y0,
-    sel == 0 ? sel_r[td] : dim_r[td],
-    sel == 0 ? sel_g[td] : dim_g[td],
-    sel == 0 ? sel_b[td] : dim_b[td],
-    sel == 0 ? 255 : 160,
-    FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-
-  /* "Options" */
-  mFont_SetLineStrings(game, str_options, sizeof(str_options), opt_x, y1,
-    sel == 1 ? sel_r[td] : dim_r[td],
-    sel == 1 ? sel_g[td] : dim_g[td],
-    sel == 1 ? sel_b[td] : dim_b[td],
-    sel == 1 ? 255 : 160,
-    FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
-
-  /* Cursor ">" */
-  {
-    f32 arrow_x = (sel == 0 ? start_x : opt_x) - 14.0f;
-    f32 arrow_y = sel == 0 ? y0 : y1;
-    mFont_SetLineStrings(game, str_arrow, 1, arrow_x, arrow_y,
-      sel_r[td], sel_g[td], sel_b[td], 255,
-      FALSE, TRUE, 1.0f, 1.0f, mFont_MODE_FONT);
+  /* Hide the title's main menu items while the Options overlay is open, else
+   * Start/Options/Quit bleed through the dimmed backdrop. */
+  if (!actor->pc_options_open) {
+    for (int i = 0; i < 3; i++) {
+      int on = (sel == i);
+      pc_menu_draw_centered(game, labels[i], y_base + i * line_h,
+        on ? sel_r[td] : dim_r[td],
+        on ? sel_g[td] : dim_g[td],
+        on ? sel_b[td] : dim_b[td],
+        on ? 255 : 220,
+        on ? PC_MENU_SCALE_SELECTED : 1.0f);
+    }
   }
 
-  /* Options sub-menu overlay */
+  /* Options sub-menu, shared with the in-game pause menu. */
   if (actor->pc_options_open) {
-    aAL_pc_options_draw(actor, game);
+    pc_settings_menu_tick();
+    pc_settings_menu_draw(game, /*with_dim_backdrop=*/1);
+    /* The shared module may close itself from inside (Back from
+     * settings, or the res-confirm timer snapping back). */
+    if (!pc_settings_menu_active()) {
+      actor->pc_options_open = 0;
+    }
   }
 }
 #endif
@@ -1017,14 +829,21 @@ static void aAL_actor_draw(ACTOR* actor, GAME* game) {
   int pad_connected = padmgr_isConnectedController(PAD0);
 
 #ifdef TARGET_PC
+  /* Default each frame to "menu not visible". The menu-draw branch below
+   * sets it back to 1 if it actually runs. Cleared on actor cleanup. */
+  { extern int g_pc_title_main_menu_visible;
+    g_pc_title_main_menu_visible = 0; }
+#endif
+
+#ifdef TARGET_PC
   { extern int g_pc_verbose; if (g_pc_verbose && (aAL_draw_log_counter % 60) == 0) {
     printf("[LOGO] draw: action=%d pad_connected=%d back_opacity=%d copyright_opacity=%d press_start_opacity=%.0f\n",
-           logo_actor->action, pad_connected, logo_actor->back_opacity, logo_actor->copyright_opacity, logo_actor->press_start_opacity);
+           logo_actor->action, pad_connected, (int)logo_actor->back_opacity, (int)logo_actor->copyright_opacity, logo_actor->press_start_opacity);
   }}
 #else
   if ((aAL_draw_log_counter % 60) == 0) {
     printf("[LOGO] draw: action=%d pad_connected=%d back_opacity=%d copyright_opacity=%d press_start_opacity=%.0f\n",
-           logo_actor->action, pad_connected, logo_actor->back_opacity, logo_actor->copyright_opacity, logo_actor->press_start_opacity);
+           logo_actor->action, pad_connected, (int)logo_actor->back_opacity, (int)logo_actor->copyright_opacity, logo_actor->press_start_opacity);
   }
 #endif
   aAL_draw_log_counter++;
@@ -1049,6 +868,8 @@ static void aAL_actor_draw(ACTOR* actor, GAME* game) {
       case aAL_ACTION_FADE_OUT_START:
       case aAL_ACTION_OUT:
 #ifdef PC_ENHANCEMENTS
+        { extern int g_pc_title_main_menu_visible;
+          g_pc_title_main_menu_visible = 1; }
         aAL_pc_menu_draw(logo_actor, game);
 #else
         aAL_press_start_draw(logo_actor, graph);
