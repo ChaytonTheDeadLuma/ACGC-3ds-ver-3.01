@@ -24,14 +24,30 @@ GxLightState g_gx_light = {0};
 
 /* --- Timing --- */
 uint64_t pc_plat_ticks(void)     { return svcGetSystemTick(); }
-uint64_t pc_plat_tick_freq(void) { return SYSCLOCK_ARM11; }   /* ~268 MHz, fixed */
+static uint64_t s_tick_freq = 0;
+uint64_t pc_plat_tick_freq(void) {
+    if (__builtin_expect(s_tick_freq == 0, 0)) {
+        uint64_t t0 = svcGetSystemTick();
+        svcSleepThread(10000000LL);
+        uint64_t t1 = svcGetSystemTick();
+        s_tick_freq = (t1 - t0) * 100;
+    }
+    return s_tick_freq;
+}
 void     pc_plat_sleep_ms(int ms){ svcSleepThread((int64_t)ms * 1000000LL); }
 s64      pc_plat_rtc_secs(void) {
-    /* PTMSYSM_GetRtcTime returns ms since Y2K (GC epoch = Jan 1 2000).
-     * On failure (service not initialized, emulator quirk) return 0. */
-    s64 ms_y2k;
-    Result r = PTMSYSM_GetRtcTime(&ms_y2k);
-    return R_SUCCEEDED(r) ? (s64)(ms_y2k / 1000) : 0;
+    /* Read the RTC via libctru's osGetTimeRef() (the PTM-published shared time
+     * ref: ms since 1900 + reference tick + tick rate). This is the same code
+     * path the working standalone test uses; newlib's time(NULL) cannot be used
+     * here because pc_os.c's osGetTime() (GC-tick clock) shadows libctru's, so
+     * __syscall_gettod_r would bind to the GC-tick version and return ~0. */
+    osTimeRef_s ref = osGetTimeRef();
+    if (ref.sysclock_hz <= 0) return 0;
+    u64 now  = svcGetSystemTick();
+    u64 delta = now - ref.value_tick;
+    u64 ms   = ref.value_ms + delta * 1000ULL / (u64)ref.sysclock_hz;
+    s64 unix_secs = (s64)(ms / 1000) - 2208988800LL;  /* 1900 -> 1970 epoch */
+    return unix_secs - 946684800LL;                    /* 1970 -> GC 2000 epoch */
 }
 
 /* --- Large allocations (linear heap fallback for the 24 MB GC arena) --- */

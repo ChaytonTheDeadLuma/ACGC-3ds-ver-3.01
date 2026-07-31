@@ -376,7 +376,13 @@ extern void graph_proc(void* arg) {
     graph_ct(&graph_class);
 #ifdef TARGET_PC
     double tick_accumulator = 0.0;
-    extern int g_pc_fps_target;
+#ifdef PC_PLATFORM_3DS
+    extern uint64_t pc_plat_ticks(void);
+    extern uint64_t pc_plat_tick_freq(void);
+    uint64_t last_time = pc_plat_ticks();
+#else
+    Uint64 last_time = SDL_GetPerformanceCounter();
+#endif
 #endif
 
     while (dlftbl != NULL) {
@@ -391,19 +397,19 @@ extern void graph_proc(void* arg) {
 
         while (game_is_doing(game) && g_pc_running) {
 #ifdef TARGET_PC
-            /* Tick batching: run N logic ticks per visual frame for FPS targets < 60.
-             * g_pc_frameskip_active=1 ticks skip all GL work and frame pacing. */
+            /* Tick batching: run logic ticks based on real elapsed time so that
+             * game speed is always 100% regardless of actual render FPS. */
             {
-                double ticks_per_visual;
                 int ticks, t;
-                switch (g_pc_fps_target) {
-                    case 20: ticks_per_visual = 3.0; break;
-                    case 30: ticks_per_visual = 2.0; break;
-                    case 40: ticks_per_visual = 1.5; break;
-                    case 50: ticks_per_visual = 1.2; break;
-                    default: ticks_per_visual = 1.0; break;
-                }
-                tick_accumulator += ticks_per_visual;
+#ifdef PC_PLATFORM_3DS
+                uint64_t now = pc_plat_ticks();
+                double elapsed = (double)(now - last_time) / (double)pc_plat_tick_freq();
+#else
+                Uint64 now = SDL_GetPerformanceCounter();
+                double elapsed = (double)(now - last_time) / (double)SDL_GetPerformanceFrequency();
+#endif
+                last_time = now;
+                tick_accumulator += elapsed * 60.0;
                 ticks = (int)tick_accumulator;
                 tick_accumulator -= (double)ticks;
                 if (ticks < 1) ticks = 1;

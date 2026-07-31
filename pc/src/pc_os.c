@@ -44,7 +44,14 @@ static s64 gc_epoch_offset_ticks = 0; /* Ticks from GC epoch to program start */
 s64 osGetTime(void) {
     u64 now = PC_PERF_NOW();
     u64 freq = PC_PERF_FREQ();
-    s64 elapsed = (s64)((now - time_base_start) * (u64)GC_TIMER_CLOCK / freq);
+    u64 delta = now - time_base_start;
+    /* Split into seconds + fractional second to avoid overflow of
+     * delta * GC_TIMER_CLOCK on high-frequency tick sources
+     * (e.g. New 3DS at 804 MHz overflows 64-bit in ~9 minutes). */
+    u64 secs = delta / freq;
+    u64 frac = delta % freq;
+    s64 elapsed = (s64)(secs * (u64)GC_TIMER_CLOCK
+                      + frac * (u64)GC_TIMER_CLOCK / freq);
     return gc_epoch_offset_ticks + elapsed;
 }
 
@@ -342,8 +349,7 @@ void OSInit(void) {
     /* compute ticks from GC epoch (Jan 1, 2000) to now, with timezone */
     {
 #ifdef PC_PLATFORM_3DS
-        /* On 3DS, newlib's time(NULL) is unreliable. Read RTC directly via
-         * PTMSYSM_GetRtcTime which returns ms since Y2K (= GC epoch). */
+        /* Use pc_plat_rtc_secs() which reads the RTC via newlib's time(NULL). */
         s64 gc_secs = pc_plat_rtc_secs();
         gc_epoch_offset_ticks = (gc_secs > 0) ? (gc_secs * (s64)GC_TIMER_CLOCK) : 0;
 #else
