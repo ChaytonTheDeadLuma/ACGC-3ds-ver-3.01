@@ -863,6 +863,24 @@ static void tile_rgba(const u8* lin, u8* out, int w, int h, int pw, int ph,
     }
 }
 
+/* PICA 16bpp (RGB565/RGBA4) tiling: 4x4 texel blocks of 2-byte pixels, with
+ * the same bit-interleaved index as the RGBA8 macroblock but 2 bits per axis.
+ * Copies the source 1:1 into the top-left of the pow2 allocation (never
+ * scaled; sample only the content region via uvs/uvt). */
+static void tile_rgb565(const u8* lin, u8* out, int w, int h, int pw, int ph) {
+    int tw = pw >> 2;
+    for (int dy = 0; dy < h; dy++) {
+        int py = ph - 1 - dy;               /* PICA origin is bottom-left */
+        const u16* s = (const u16*)(lin + (size_t)dy * w * 2);
+        for (int dx = 0; dx < w; dx++) {
+            int tx = dx >> 2, ty = py >> 2, ox = dx & 3, oy = py & 3;
+            int in_tile = (ox & 1) | ((oy & 1) << 1) | ((ox & 2) << 1) | ((oy & 2) << 2);
+            u16* d = (u16*)(out + ((size_t)(ty * tw + tx) * 16 + in_tile) * 2);
+            *d = s[dx];
+        }
+    }
+}
+
 void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
                          int w, int h, int wrap_s, int wrap_t, int filter) {
     return pc_plat_tex_upload_ex(key, hash, rgba, w, h, 0, 0, 0, 0, wrap_s, wrap_t, filter);
@@ -902,12 +920,21 @@ void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rg
     int guard = 0;
     while (!C3D_TexInit(&e->tex, (u16)pw, (u16)ph, GPU_RGBA8)) {
         PcTexEntry* victim = choose_evict_entry();
-        if (!victim || victim == e || ++guard > TEX_CACHE_N) return NULL;
+        if (!victim || victim == e || ++guard > TEX_CACHE_N) {
+            AC_LOG("tex_upload FAIL key=%x w=%d h=%d free=%u KiB\n",
+                   (unsigned)key, w, h, (unsigned)(linearSpaceFree() / 1024));
+            return NULL;
+        }
         discard_texture_entry(victim);
     }
 
     u8* tiled = (u8*)linearAlloc((size_t)pw * ph * 4);
-    if (!tiled) { C3D_TexDelete(&e->tex); return NULL; }
+    if (!tiled) {
+        AC_LOG("tex_upload FAIL (tiled) key=%x w=%d h=%d free=%u KiB\n",
+               (unsigned)key, w, h, (unsigned)(linearSpaceFree() / 1024));
+        C3D_TexDelete(&e->tex);
+        return NULL;
+    }
     tile_rgba(rgba, tiled, w, h, pw, ph, filter != 0);
     C3D_TexUpload(&e->tex, tiled);
     linearFree(tiled);
@@ -961,18 +988,26 @@ static bool s_efb_tex_ok = false;
 
 /* Staging buffers + texture, all allocated at boot while the linear heap is
  * still mostly free: the game's texture cache fills it during play, which is
- * why a lazy C3D_TexInit at menu time fails. */
-static u8* s_cap_linear = NULL;  /* 240x400 RGBA8 readback   */
-static u8* s_cap_land   = NULL;  /* 400x240 RGBA8 transposed */
-static u8* s_cap_tiled  = NULL;  /* 512x256 RGBA8 tiled      */
+ * why a lazy C3D_TexInit at menu time fails. Everything is half-resolution
+ * RGB565 (the backdrop is a soft full-screen image; 64 KB total texture) to
+ * keep the permanent footprint ~224 KB instead of ~1.8 MB. */
+#define CAP_FW   240                      /* portrait framebuffer dims */
+#define CAP_FH   400
+#define CAP_RW   (CAP_FW / 2)             /* 2x2 downscaled readback: 120x200 */
+#define CAP_RH   (CAP_FH / 2)
+#define CAP_PW   256                      /* pow2 landscape texture: 256x128 */
+#define CAP_PH   128
+static u8* s_cap_linear = NULL;  /* CAP_RW*CAP_RH*2 RGB565 readback   */
+static u8* s_cap_land   = NULL;  /* CAP_RH*CAP_RW*2 RGB565 transposed */
+static u8* s_cap_tiled  = NULL;  /* CAP_PW*CAP_PH*2 RGB565 tiled      */
 static bool s_cap_ready = false;
 
 void pc_plat_efb_capture_init(void) {
-    s_cap_linear = (u8*)linearAlloc(240 * 400 * 4);
-    s_cap_land   = (u8*)linearAlloc(240 * 400 * 4);
-    s_cap_tiled  = (u8*)linearAlloc(512 * 256 * 4);
+    s_cap_linear = (u8*)linearAlloc(CAP_RW * CAP_RH * 2);
+    s_cap_land   = (u8*)linearAlloc(CAP_RH * CAP_RW * 2);
+    s_cap_tiled  = (u8*)linearAlloc(CAP_PW * CAP_PH * 2);
     if (!s_cap_linear || !s_cap_land || !s_cap_tiled ||
-        !C3D_TexInit(&s_efb_tex.tex, 512, 256, GPU_RGBA8)) {
+        !C3D_TexInit(&s_efb_tex.tex, CAP_PW, CAP_PH, GPU_RGB565)) {
         pc_plat_diag("efb_capture: init FAIL (linear free %u KiB)\n",
                      (unsigned)(linearSpaceFree() / 1024));
         s_cap_ready = false;
@@ -981,8 +1016,11 @@ void pc_plat_efb_capture_init(void) {
     C3D_TexSetFilter(&s_efb_tex.tex, GPU_LINEAR, GPU_LINEAR);
     C3D_TexSetWrap(&s_efb_tex.tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
     s_efb_tex.used = 1; s_efb_tex.pinned = 1;
-    s_efb_tex.w = 400; s_efb_tex.h = 240; s_efb_tex.fmt = 0;
-    s_efb_tex.uvs = 1.0f; s_efb_tex.uvt = 1.0f;
+    s_efb_tex.w = CAP_RH; s_efb_tex.h = CAP_RW; s_efb_tex.fmt = 0;
+    /* The content (200x120) sits 1:1 in the top-left of the 256x128
+     * allocation; sample only that region so the image is not stretched. */
+    s_efb_tex.uvs = (float)CAP_RH / (float)CAP_PW;
+    s_efb_tex.uvt = (float)CAP_RW / (float)CAP_PH;
     s_efb_tex.key = 0; s_efb_tex.hash = 0;
     s_efb_tex.last_used_frame = -1;
     s_efb_tex_ok = true;
@@ -1045,10 +1083,15 @@ void pc_plat_efb_capture_finish(void) {
     u8* land = s_cap_land;
     u8* tiled = s_cap_tiled;
 
+    int rw = fw / 2, rh = fh / 2;         /* 2x2 downsampled readback dims */
+
+    /* 2x2 downscale + direct RGB565 output: the readback is 120x200x2 = 48 KB
+     * and the persistent texture 256x128x2 = 64 KB, so the whole capture
+     * keeps ~224 KB of the linear heap instead of ~1.8 MB. */
     u32 xfer = GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |
                GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
-               GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8) |
-               GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO);
+               GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB565) |
+               GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_XY);
 
     /* Out-of-frame C3D_SyncDisplayTransfer (safe path) takes care of
      * synchronization: it flushes/clears the GX queue, submits OUR transfer,
@@ -1056,29 +1099,29 @@ void pc_plat_efb_capture_finish(void) {
      * gspWaitForPPF() here would block on a PPF that never fires (no transfer
      * in flight) or steal the next frame's LCD-transfer PPF. */
     C3D_SyncDisplayTransfer((u32*)s_rt->frameBuf.colorBuf, GX_BUFFER_DIM(fw, fh),
-                            (u32*)linear, GX_BUFFER_DIM(fw, fh), xfer);
+                            (u32*)linear, GX_BUFFER_DIM(rw, rh), xfer);
 
-    size_t rgba_size = (size_t)fw * (size_t)fh * 4;
+    size_t pix_size = (size_t)rw * (size_t)rh * 2;
     uint32_t key = (uint32_t)(uintptr_t)dest;
     uint32_t hash = 0;
-    for (size_t i = 0; i < rgba_size; i += 512)
+    for (size_t i = 0; i < pix_size; i += 512)
         hash = hash * 31u + linear[i];
 
     /* The buffer is stored rotated (see the overlay matrix in pc_plat_overlay_draw):
      * buffer pixel (bx, by) shows at LCD (x = fh-1-by, y = fw-1-bx). Transpose
      * into a landscape image with row 0 = screen top, column 0 = screen left,
      * which is the orientation the backdrop rect samples. */
-    for (int y = 0; y < fw; y++)
-        for (int x = 0; x < fh; x++)
-            memcpy(land + (y * fh + x) * 4, linear + ((fh - 1 - x) * fw + (fw - 1 - y)) * 4, 4);
+    for (int y = 0; y < rw; y++)
+        for (int x = 0; x < rh; x++)
+            ((u16*)land)[y * rh + x] = ((u16*)linear)[(rh - 1 - x) * rw + (rw - 1 - y)];
 
-    int pw = next_pow2(fh), ph = next_pow2(fw);
-    tile_rgba(land, tiled, fh, fw, pw, ph, 1);
+    tile_rgb565(land, tiled, CAP_RH, CAP_RW, CAP_PW, CAP_PH);
     C3D_TexUpload(&s_efb_tex.tex, tiled);
     s_st_projView_dirty = 1;
     s_st_tex[0] = s_st_tex[1] = s_st_tex[2] = (const void*)-1;
     efb_capture_store(key, &s_efb_tex);
-    pc_plat_diag("efb_capture_to: store OK key=%08x hash=%08x\n", key, hash);
+    pc_plat_diag("efb_capture_to: store OK key=%08x hash=%08x free=%u KiB\n",
+                 key, hash, (unsigned)(linearSpaceFree() / 1024));
 }
 
 /* PICA combines the depth write bit and RGBA channel masks in one register,
