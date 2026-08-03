@@ -5,13 +5,26 @@
 #include <citro3d.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include "pc_3ds_backend.h"
+#include "pc_3ds_overlay.h"
 #include "vshader_shbin.h"   /* generated: vshader_shbin[] + vshader_shbin_size */
 
 #define AC_LOG_PATH "sdmc:/ac_debug_log.txt"
 static FILE* s_log = NULL;
 static int s_log_frame = 0;
 #define AC_LOG(...) do { if (s_log) { fprintf(s_log, __VA_ARGS__); fflush(s_log); } } while(0)
+
+/* Exported diag writer so other 3DS TUs (pc_3ds_gx.c, pc_3ds_tex.c) and
+ * TARGET_PC game code can trace into the same sdmc log. */
+void pc_plat_diag(const char* fmt, ...) {
+    if (!s_log) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(s_log, fmt, ap);
+    va_end(ap);
+    fflush(s_log);
+}
 
 /* Profiling counters defined in pc_3ds_gx.c. */
 extern uint64_t g_perf_draw_ticks, g_perf_fb_ticks, g_perf_fe_ticks;
@@ -35,7 +48,7 @@ uint64_t pc_plat_tick_freq(void) {
     return s_tick_freq;
 }
 void     pc_plat_sleep_ms(int ms){ svcSleepThread((int64_t)ms * 1000000LL); }
-s64      pc_plat_rtc_secs(void) {
+int64_t  pc_plat_rtc_secs(void) {
     /* Read the RTC via libctru's osGetTimeRef() (the PTM-published shared time
      * ref: ms since 1900 + reference tick + tick rate). This is the same code
      * path the working standalone test uses; newlib's time(NULL) cannot be used
@@ -58,12 +71,17 @@ unsigned pc_plat_linear_free_bytes(void)     { return (unsigned)linearSpaceFree(
 /* --- Graphics --- */
 #define TOP_W 400
 #define TOP_H 240
+#define BOT_W 320
+#define BOT_H 240
 #define DISPLAY_TRANSFER_FLAGS \
     (GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) | \
      GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) | \
      GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO))
 
-static C3D_RenderTarget* s_top = NULL;
+static C3D_RenderTarget* s_top    = NULL;  /* 240x400, GFX_TOP    */
+static C3D_RenderTarget* s_bottom = NULL;  /* 240x320, GFX_BOTTOM */
+static C3D_RenderTarget* s_rt     = NULL;  /* active render target */
+static C3D_RenderTarget* s_old_rt = NULL;  /* just-left target; clear it once */
 static uint32_t          s_clear = 0x000000FF;  /* black */
 
 /* --- Shader / vertex pipeline --- */
@@ -174,6 +192,7 @@ typedef struct {
     float uvs, uvt;
     int last_used_frame;
     int used;
+    int pinned;   /* overlay/mod textures: never evicted (only released explicitly) */
 } PcTexEntry;
 
 void pc_plat_gfx_init(void) {
@@ -183,6 +202,10 @@ void pc_plat_gfx_init(void) {
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 2);
     s_top = C3D_RenderTargetCreate(TOP_H, TOP_W, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
     C3D_RenderTargetSetOutput(s_top, GFX_TOP, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
+    s_bottom = C3D_RenderTargetCreate(BOT_H, BOT_W, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
+    C3D_RenderTargetSetOutput(s_bottom, GFX_BOTTOM, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
+    s_rt = s_top;
+    pc_plat_efb_capture_init();
 
     /* Shader program */
     s_vshader_dvlb = DVLB_ParseFile((u32*)vshader_shbin, vshader_shbin_size);
@@ -247,9 +270,13 @@ void pc_plat_gfx_init(void) {
 
     /* Streaming ring for captured GX geometry. */
     s_vring = (PlatVtx*)linearAlloc(VTX_RING_CAP * sizeof(PlatVtx));
+
+    /* Free-screen overlay (font + mod draw callbacks). */
+    pc_ovl_init();
 }
 
 void pc_plat_gfx_shutdown(void) {
+    pc_ovl_shutdown();
     pc_plat_efb_capture_cleanup();
     if (s_log) { fclose(s_log); s_log = NULL; }
     if (s_vring) { linearFree(s_vring); s_vring = NULL; }
@@ -257,8 +284,21 @@ void pc_plat_gfx_shutdown(void) {
     shaderProgramFree(&s_program);
     if (s_vshader_dvlb) { DVLB_Free(s_vshader_dvlb); s_vshader_dvlb = NULL; }
     if (s_top) { C3D_RenderTargetDelete(s_top); s_top = NULL; }
+    if (s_bottom) { C3D_RenderTargetDelete(s_bottom); s_bottom = NULL; }
+    s_rt = NULL;
     C3D_Fini();
     gfxExit();
+}
+
+void pc_plat_set_screen(int use_bottom) {
+    C3D_RenderTarget* new_rt = use_bottom ? s_bottom : s_top;
+    if (new_rt != s_rt)
+        s_old_rt = s_rt;   /* cleared + presented once on the next frame */
+    s_rt = new_rt;
+}
+
+int pc_plat_screen_is_bottom(void) {
+    return s_rt == s_bottom;
 }
 
 /* Draw the hardcoded test triangle (identity transform) — proves the vertex
@@ -608,6 +648,18 @@ void pc_plat_set_tev(const PcTevState* tev) {
                 /* merge_tev_constant may move alpha's scalar to R, G, or B. */
                 C3D_TexEnvOpAlpha(env, aop[0], aop[1], aop[2]);
                 C3D_TexEnvColor(env, pack_rgba(merged));
+                pc_plat_diag("TEVST p=%d S=%d cf=%d cs=%d,%d,%d co=%d,%d,%d af=%d as=%d,%d,%d ao=%d,%d,%d cst=[%.2f,%.2f,%.2f,%.2f] gxcin=%d,%d,%d,%d gxain=%d,%d,%d,%d\n",
+                             pstage, i, cfunc, csr[0], csr[1], csr[2], cop[0], cop[1], cop[2],
+                             afunc, asr[0], asr[1], asr[2], aop[0], aop[1], aop[2],
+                             merged[0], merged[1], merged[2], merged[3],
+                             st->cin[0], st->cin[1], st->cin[2], st->cin[3],
+                             st->ain[0], st->ain[1], st->ain[2], st->ain[3]);
+            } else {
+                pc_plat_diag("TEVST p=%d S=%d cf=%d cs=%d,%d,%d co=%d,%d,%d af=%d as=%d,%d,%d ao=%d,%d,%d gxcin=%d,%d,%d,%d gxain=%d,%d,%d,%d\n",
+                             pstage, i, cfunc, csr[0], csr[1], csr[2], cop[0], cop[1], cop[2],
+                             afunc, asr[0], asr[1], asr[2], aop[0], aop[1], aop[2],
+                             st->cin[0], st->cin[1], st->cin[2], st->cin[3],
+                             st->ain[0], st->ain[1], st->ain[2], st->ain[3]);
             }
         }
     }
@@ -732,7 +784,7 @@ static PcTexEntry* choose_evict_entry(void) {
     for (int k = 0; k < s_texcache_n; k++) {
         int idx = (s_texcache_rr + k) % s_texcache_n;
         PcTexEntry* e = &s_texcache[idx];
-        if (e->used && e->last_used_frame != s_log_frame &&
+        if (e->used && !e->pinned && e->last_used_frame != s_log_frame &&
             !pc_3ds_texture_handle_is_bound(e)) {
             s_texcache_rr = (idx + 1) % s_texcache_n;
             return e;
@@ -816,6 +868,17 @@ void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
     return pc_plat_tex_upload_ex(key, hash, rgba, w, h, 0, 0, 0, 0, wrap_s, wrap_t, filter);
 }
 
+/* Same as pc_plat_tex_upload, but the entry is pinned: the game's cache
+ * eviction never recycles it. Used by the overlay so theme changes (which load
+ * many textures and fill the cache) can't free the font/mod textures out from
+ * under the free screen. */
+void* pc_plat_tex_upload_pinned(uint32_t key, uint32_t hash, const unsigned char* rgba,
+                                int w, int h, int wrap_s, int wrap_t, int filter) {
+    void* hp = pc_plat_tex_upload(key, hash, rgba, w, h, wrap_s, wrap_t, filter);
+    if (hp) ((PcTexEntry*)hp)->pinned = 1;
+    return hp;
+}
+
 void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rgba,
                             int w, int h, uint32_t fmt, int tlut_name,
                             uint32_t tlut_key, uint32_t tlut_hash,
@@ -834,6 +897,7 @@ void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rg
         discard_texture_entry(e);
     }
     e->used = 0;
+    e->pinned = 0;
 
     int guard = 0;
     while (!C3D_TexInit(&e->tex, (u16)pw, (u16)ph, GPU_RGBA8)) {
@@ -879,6 +943,54 @@ typedef struct { uint32_t dest_ptr; void* tex; } PcEfbCapture;
 static PcEfbCapture s_efb_cap[EFB_CAPTURE_MAX];
 static int s_efb_cap_n = 0;
 
+/* The readback cannot run while the game's draw commands are still queued in
+ * citro3d's GX command queue: C3D_SyncDisplayTransfer in-frame would queue the
+ * transfer after them (executed only at C3D_FrameEnd) while gspWaitForPPF()
+ * returns on the stale PPF of the previous frame's LCD transfer, so the read
+ * races the render and sees a cleared buffer. Instead the request is deferred
+ * to pc_plat_frame_end, after C3D_FrameEnd: the queue is drained there, the
+ * stale PPF is consumed, and the transfer runs synchronously. */
+static void* s_pending_cap_dest = NULL;
+
+/* Dedicated, persistent texture for the EFB snapshot. A regular cache entry
+ * cannot be allocated mid-frame (or at frame end): every texture used by the
+ * current frame is protected from eviction until the next frame, so the
+ * upload would fail when the cache is full. */
+static PcTexEntry s_efb_tex;
+static bool s_efb_tex_ok = false;
+
+/* Staging buffers + texture, all allocated at boot while the linear heap is
+ * still mostly free: the game's texture cache fills it during play, which is
+ * why a lazy C3D_TexInit at menu time fails. */
+static u8* s_cap_linear = NULL;  /* 240x400 RGBA8 readback   */
+static u8* s_cap_land   = NULL;  /* 400x240 RGBA8 transposed */
+static u8* s_cap_tiled  = NULL;  /* 512x256 RGBA8 tiled      */
+static bool s_cap_ready = false;
+
+void pc_plat_efb_capture_init(void) {
+    s_cap_linear = (u8*)linearAlloc(240 * 400 * 4);
+    s_cap_land   = (u8*)linearAlloc(240 * 400 * 4);
+    s_cap_tiled  = (u8*)linearAlloc(512 * 256 * 4);
+    if (!s_cap_linear || !s_cap_land || !s_cap_tiled ||
+        !C3D_TexInit(&s_efb_tex.tex, 512, 256, GPU_RGBA8)) {
+        pc_plat_diag("efb_capture: init FAIL (linear free %u KiB)\n",
+                     (unsigned)(linearSpaceFree() / 1024));
+        s_cap_ready = false;
+        return;
+    }
+    C3D_TexSetFilter(&s_efb_tex.tex, GPU_LINEAR, GPU_LINEAR);
+    C3D_TexSetWrap(&s_efb_tex.tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    s_efb_tex.used = 1; s_efb_tex.pinned = 1;
+    s_efb_tex.w = 400; s_efb_tex.h = 240; s_efb_tex.fmt = 0;
+    s_efb_tex.uvs = 1.0f; s_efb_tex.uvt = 1.0f;
+    s_efb_tex.key = 0; s_efb_tex.hash = 0;
+    s_efb_tex.last_used_frame = -1;
+    s_efb_tex_ok = true;
+    s_cap_ready = true;
+    pc_plat_diag("efb_capture: ready (linear free %u KiB)\n",
+                 (unsigned)(linearSpaceFree() / 1024));
+}
+
 static void efb_capture_forget_handle(const void* handle) {
     for (int i = 0; i < s_efb_cap_n; ) {
         if (s_efb_cap[i].tex != handle) { i++; continue; }
@@ -888,6 +1000,7 @@ static void efb_capture_forget_handle(const void* handle) {
 
 void pc_plat_efb_capture_cleanup(void) {
     s_efb_cap_n = 0;
+    s_pending_cap_dest = NULL;
 }
 
 void* pc_plat_efb_capture_find(uint32_t dest_ptr) {
@@ -912,39 +1025,60 @@ static void efb_capture_store(uint32_t dest_ptr, void* tex) {
 }
 
 void pc_plat_efb_capture_to(void* dest) {
-    if (!s_top || !dest) return;
+    if (!dest) return;
+    s_pending_cap_dest = dest;
+    pc_plat_diag("efb_capture_to queued dest=%p\n", dest);
+}
 
-    pc_plat_draw_flush();
+/* Perform the deferred readback; called from pc_plat_frame_end right after
+ * C3D_FrameEnd, so the render queue is idle and transfers run synchronously. */
+void pc_plat_efb_capture_finish(void) {
+    void* dest = s_pending_cap_dest;
+    s_pending_cap_dest = NULL;
+    if (!dest || !s_rt || !s_cap_ready) return;
 
-    int fw = (int)s_top->frameBuf.width;
-    int fh = (int)s_top->frameBuf.height;
+    int fw = (int)s_rt->frameBuf.width;   /* 240 — the framebuffer is stored portrait */
+    int fh = (int)s_rt->frameBuf.height;  /* 400, presented rotated on the LCD */
     if (fw <= 0 || fh <= 0) return;
 
-    size_t rgba_size = (size_t)fw * (size_t)fh * 4;
-    u8* linear = (u8*)linearAlloc(rgba_size);
-    if (!linear) return;
+    u8* linear = s_cap_linear;
+    u8* land = s_cap_land;
+    u8* tiled = s_cap_tiled;
 
     u32 xfer = GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |
                GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
                GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8) |
                GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO);
 
-    C3D_SyncDisplayTransfer((u32*)s_top->frameBuf.colorBuf, GX_BUFFER_DIM(fw, fh),
+    /* Out-of-frame C3D_SyncDisplayTransfer (safe path) takes care of
+     * synchronization: it flushes/clears the GX queue, submits OUR transfer,
+     * and its internal gspWaitForPPF() waits for OUR transfer's PPF. Any extra
+     * gspWaitForPPF() here would block on a PPF that never fires (no transfer
+     * in flight) or steal the next frame's LCD-transfer PPF. */
+    C3D_SyncDisplayTransfer((u32*)s_rt->frameBuf.colorBuf, GX_BUFFER_DIM(fw, fh),
                             (u32*)linear, GX_BUFFER_DIM(fw, fh), xfer);
-    gspWaitForPPF();
 
-    AC_LOG("efb_capture: fw=%d fh=%d linear[0]=%02x%02x%02x%02x\n",
-           fw, fh, linear[0], linear[1], linear[2], linear[3]);
-
+    size_t rgba_size = (size_t)fw * (size_t)fh * 4;
     uint32_t key = (uint32_t)(uintptr_t)dest;
     uint32_t hash = 0;
     for (size_t i = 0; i < rgba_size; i += 512)
         hash = hash * 31u + linear[i];
 
-    void* tex = pc_plat_tex_upload(key, hash, linear, fw, fh, 0, 0, 1);
-    linearFree(linear);
-    if (tex)
-        efb_capture_store(key, tex);
+    /* The buffer is stored rotated (see the overlay matrix in pc_plat_overlay_draw):
+     * buffer pixel (bx, by) shows at LCD (x = fh-1-by, y = fw-1-bx). Transpose
+     * into a landscape image with row 0 = screen top, column 0 = screen left,
+     * which is the orientation the backdrop rect samples. */
+    for (int y = 0; y < fw; y++)
+        for (int x = 0; x < fh; x++)
+            memcpy(land + (y * fh + x) * 4, linear + ((fh - 1 - x) * fw + (fw - 1 - y)) * 4, 4);
+
+    int pw = next_pow2(fh), ph = next_pow2(fw);
+    tile_rgba(land, tiled, fh, fw, pw, ph, 1);
+    C3D_TexUpload(&s_efb_tex.tex, tiled);
+    s_st_projView_dirty = 1;
+    s_st_tex[0] = s_st_tex[1] = s_st_tex[2] = (const void*)-1;
+    efb_capture_store(key, &s_efb_tex);
+    pc_plat_diag("efb_capture_to: store OK key=%08x hash=%08x\n", key, hash);
 }
 
 /* PICA combines the depth write bit and RGBA channel masks in one register,
@@ -1058,10 +1192,12 @@ void pc_plat_set_scissor(int left, int top, int wd, int ht) {
     int r = left + wd;
     int b = top + ht;
 
-    /* Each GC pixel (x,y) → 3DS pixel (xs, ys):
-     *   xs = (480 - y) * 400 / 480   — y goes to x, flipped
-     *   ys = x * 240 / 640            — x goes to y            */
-#define MAP_X(y)  ((480 - (y)) * 400 / 480)
+    /* Each GC pixel (x,y) → active screen pixel (xs, ys):
+     *   xs = (480 - y) * W / 480    — y goes to x, flipped
+     *   ys = x * 240 / 640           — x goes to y
+     * W = 400 on the top screen, 320 on the bottom. */
+    int sw = pc_plat_screen_is_bottom() ? BOT_W : TOP_W;
+#define MAP_X(y)  ((480 - (y)) * sw / 480)
 #define MAP_Y(x)  ((x) * 240 / 640)
 
     int x1 = MAP_X(b);   /* bottom edge  → smallest 3DS x */
@@ -1072,10 +1208,14 @@ void pc_plat_set_scissor(int left, int top, int wd, int ht) {
 #undef MAP_X
 #undef MAP_Y
 
-    if (x1 < 0) x1 = 0; if (x1 > 400) x1 = 400;
-    if (y1 < 0) y1 = 0; if (y1 > 240) y1 = 240;
-    if (x2 < 0) x2 = 0; if (x2 > 400) x2 = 400;
-    if (y2 < 0) y2 = 0; if (y2 > 240) y2 = 240;
+    if (x1 < 0) x1 = 0;
+    if (x1 > sw) x1 = sw;
+    if (y1 < 0) y1 = 0;
+    if (y1 > 240) y1 = 240;
+    if (x2 < 0) x2 = 0;
+    if (x2 > sw) x2 = sw;
+    if (y2 < 0) y2 = 0;
+    if (y2 > 240) y2 = 240;
 
     if (x1 == x2) x2 = x1 + 1;  /* PICA needs non-zero area */
     if (y1 == y2) y2 = y1 + 1;
@@ -1084,7 +1224,7 @@ void pc_plat_set_scissor(int left, int top, int wd, int ht) {
      *   0x00420: corner 2 (bottom-right)
      *   0x00422: corner 1 (top-left)
      *   0x00424: mode (0=off, 1=on)                              */
-    bool full = (x1 <= 0 && y1 <= 0 && x2 >= 399 && y2 >= 239);
+    bool full = (x1 <= 0 && y1 <= 0 && x2 >= sw - 1 && y2 >= 239);
     GPUCMD_AddSingleParam(0x00000424, full ? 0 : 1);
     GPUCMD_AddSingleParam(0x00000422, (y1 << 16) | (x1 & 0xFFF));
     GPUCMD_AddSingleParam(0x00000420, (y2 << 16) | (x2 & 0xFFF));
@@ -1098,6 +1238,139 @@ void pc_plat_set_viewport(int x, int y, int w, int h) {
 }
 
 void pc_plat_set_clear_color(uint32_t rgba) { s_clear = rgba; }
+
+/* --- Free-screen overlay (pc_3ds_overlay.h) ----------------------------- */
+
+void pc_plat_overlay_clear_frame(unsigned int rgba) {
+    if (!s_rt || !s_top || !s_bottom) return;
+    C3D_RenderTarget* free = (s_rt == s_top) ? s_bottom : s_top;
+    C3D_FrameDrawOn(free);
+    C3D_RenderTargetClear(free, C3D_CLEAR_ALL, rgba, 0);
+}
+
+void pc_plat_overlay_draw(const PcPlatVtx* verts, int count, const void* tex) {
+    if (!verts || count <= 0 || !s_vring || !s_rt || !s_top || !s_bottom) return;
+
+    /* Flush any pending game geometry first; the ring stays coherent. */
+    pc_plat_draw_flush();
+
+    if (s_vring_used + count > VTX_RING_CAP) return;
+    int first = s_vring_used;
+    memcpy(s_vring + first, verts, (size_t)count * sizeof(PlatVtx));
+    s_vring_used += count;
+
+    C3D_RenderTarget* free = (s_rt == s_top) ? s_bottom : s_top;
+    C3D_FrameDrawOn(free);
+
+    int W = (free == s_bottom) ? BOT_W : TOP_W;
+
+    /* Orthographic projection mapping free-screen pixel (x, y) with a top-left
+     * origin to NDC upright on the stored framebuffer (see the scissor mapping
+     * for the same 1:1 pixel transform). */
+    C3D_Mtx ovm;
+    ovm.r[0] = FVec4_New(0.0f, -2.0f / 240.0f, 0.0f, 1.0f);
+    ovm.r[1] = FVec4_New(-2.0f / (float)W, 0.0f, 0.0f, 1.0f);
+    ovm.r[2] = FVec4_New(0.0f, 0.0f, 0.0f, 0.0f);
+    ovm.r[3] = FVec4_New(0.0f, 0.0f, 0.0f, 1.0f);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &ovm);
+
+    /* The game may have left the texmtx/uvscale uniforms transformed; reset
+     * them to identity so the overlay's raw UVs sample the texture directly. */
+    for (int unit = 0; unit < 3; unit++) {
+        if (s_uLoc_texmtx[unit] >= 0) {
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx[unit],   1.0f, 0.0f, 0.0f, 0.0f);
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx[unit]+1, 0.0f, 1.0f, 0.0f, 0.0f);
+        }
+        if (s_uLoc_uvscale[unit] >= 0)
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale[unit], 1.0f, 1.0f, 1.0f, 1.0f);
+    }
+
+    /* Pass-through TEV: out = texture * vertex colour. */
+    C3D_TexEnv* env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+    for (int i = 1; i < 6; i++) {
+        C3D_TexEnv* e = C3D_GetTexEnv(i);
+        C3D_TexEnvInit(e);
+        C3D_TexEnvSrc(e, C3D_Both, GPU_PREVIOUS, 0, 0);
+        C3D_TexEnvFunc(e, C3D_Both, GPU_REPLACE);
+    }
+
+    if (tex) {
+        PcTexEntry* e = (PcTexEntry*)tex;
+        C3D_TexBind(0, (C3D_Tex*)&e->tex);
+        e->last_used_frame = s_log_frame;
+    } else {
+        C3D_TexBind(0, &s_white_tex);
+    }
+
+    /* Overlay state: no depth, alpha blend, no cull, no scissor, alpha always
+     * passes, every colour channel writes. */
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_ALL);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+    C3D_CullFace(GPU_CULL_NONE);
+    C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+
+    C3D_DrawArrays(GPU_TRIANGLES, first, count);
+}
+
+/* Overlay scissor. The overlay projection maps free-screen pixel (x,y)
+ * (top-left origin) to the stored framebuffer via
+ *     fx = tw - tw*x/W,  fy = th - th*y/240
+ * (W = overlay width, tw/th = free target's pixel dims, which are stored
+ * rotated). The scissor applies in that same post-viewport space, so map the
+ * rect through the identical transform. */
+void pc_plat_overlay_scissor(int x0, int y0, int x1, int y1) {
+    if (!s_rt || !s_top || !s_bottom) { C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0); return; }
+    if (x1 <= x0 || y1 <= y0) { C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0); return; }
+    C3D_RenderTarget* free = (s_rt == s_top) ? s_bottom : s_top;
+    int tw = (int)free->frameBuf.width;    /* stored framebuffer pixel width  (240) */
+    int th = (int)free->frameBuf.height;   /* stored framebuffer pixel height (320/400) */
+    int W  = (free == s_bottom) ? BOT_W : TOP_W;
+    int l = tw - (tw * x1) / W;
+    int r = tw - (tw * x0) / W;
+    int t = th - (th * y1) / BOT_H;
+    int b = th - (th * y0) / BOT_H;
+    C3D_SetScissor(GPU_SCISSOR_NORMAL, l, t, r, b);
+}
+
+void pc_plat_overlay_screen_size(int* w, int* h) {
+    if (w) *w = 0;
+    if (h) *h = 0;
+    if (!s_rt || !s_top || !s_bottom) return;
+    C3D_RenderTarget* free = (s_rt == s_top) ? s_bottom : s_top;
+    if (w) *w = (free == s_bottom) ? BOT_W : TOP_W;
+    if (h) *h = BOT_H;
+}
+
+void pc_plat_tex_release(void* handle) {
+    if (!handle) return;
+    for (int i = 0; i < s_texcache_n; i++)
+        if (&s_texcache[i] == handle && s_texcache[i].used) {
+            discard_texture_entry(&s_texcache[i]);
+            return;
+        }
+}
+
+void pc_plat_touch_read(int* x, int* y, int* held) {
+    if (x) *x = 0;
+    if (y) *y = 0;
+    if (held) *held = 0;
+    u32 touch = hidKeysHeld() & KEY_TOUCH;
+    if (touch && (x || y)) {
+        touchPosition tp;
+        hidTouchRead(&tp);
+        if (x) *x = tp.px;
+        if (y) *y = tp.py;
+    }
+    if (held) *held = touch ? 1 : 0;
+}
 
 void pc_plat_frame_begin(void) {
     s_vring_used = 0;
@@ -1120,8 +1393,19 @@ void pc_plat_frame_begin(void) {
 
     C3D_FrameBegin(0);
     C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
-    C3D_RenderTargetClear(s_top, C3D_CLEAR_ALL, s_clear, 0);
-    C3D_FrameDrawOn(s_top);
+
+    /* On a screen switch, also draw-on + clear the now-inactive target this
+     * frame so it presents solid black instead of a stuck copy of the last
+     * frame. (C3D_FrameDrawOn marks a target for presentation; a target never
+     * drawn-on is never transferred to its LCD framebuffer.) */
+    if (s_old_rt) {
+        C3D_FrameDrawOn(s_old_rt);
+        C3D_RenderTargetClear(s_old_rt, C3D_CLEAR_ALL, s_clear, 0);
+        s_old_rt = NULL;
+    }
+
+    C3D_RenderTargetClear(s_rt, C3D_CLEAR_ALL, s_clear, 0);
+    C3D_FrameDrawOn(s_rt);
 
     /* Bind the single per-frame vertex buffer once; draws index it via 'first'. */
     if (s_vring) {
@@ -1138,6 +1422,9 @@ void pc_plat_wait_vblank(void) {
 
 void pc_plat_frame_end(void) {
     pc_plat_draw_flush();   /* emit the final pending batch before presenting */
+    pc_ovl_render();        /* draw the free-screen overlay (mod API) */
     C3D_FrameEnd(0);
+    if (s_pending_cap_dest)
+        pc_plat_efb_capture_finish();   /* queue drained: safe synchronous readback */
     AC_LOG("--- FRAME %d END ---\n", s_log_frame);
 }

@@ -141,6 +141,11 @@ void pc_platform_shutdown(void);
 void pc_platform_swap_buffers(void);
 int  pc_platform_poll_events(void);
 
+#ifdef PC_PLATFORM_3DS
+/* Trace line into the 3DS sdmc:/ac_debug_log.txt (implemented in pc_3ds_platform.c). */
+void pc_plat_diag(const char* fmt, ...);
+#endif
+
 /* --- Crash protection (VEH + setjmp/longjmp) --- */
 void pc_crash_protection_init(void);
 void pc_crash_set_jmpbuf(jmp_buf* buf);  /* NULL to disable */

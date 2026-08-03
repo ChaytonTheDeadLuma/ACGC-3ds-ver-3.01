@@ -682,8 +682,24 @@ static int makeBumpTexture(GAME_PLAY* play, GRAPH* graph1, GRAPH* graph2) {
     Gfx* old_fb;
     Gfx* poly;
 
+#ifdef TARGET_PC
+    if (g_pc_frameskip_active) {
+        /* This is a logic-only tick (PC/3DS tick batching): any display list we
+         * build here is discarded before emu64 runs. Skip it entirely so the
+         * submenu prerender machine (PRERENDER_INIT->WAIT->DONE) only advances
+         * on ticks whose graph is actually executed. Otherwise the EFB-copy
+         * GXDL recorded in PRERENDER_INIT lands in a discarded graph and is
+         * never replayed -> empty prbuf -> white submenu backdrop. */
+        return 1;
+    }
+#endif
     PC_DIAG(3, "makeBumpTexture: enter fb_mode=%d fb_wipe_mode=%d submenu.mode=%d\n",
             play->fb_mode, play->fb_wipe_mode, play->submenu.mode);
+#ifdef PC_PLATFORM_3DS
+    pc_plat_diag("mBump: enter mode=%d mtype=%d pstat=%d fb_mode=%d H80=%d H82=%d\n",
+                 play->submenu.mode, play->submenu.menu_type, play->submenu.process_status,
+                 play->fb_mode, GETREG(HREG, 80), GETREG(HREG, 82));
+#endif
     OPEN_DISP(graph1);
 
     if ((GETREG(HREG, 80) != 10) || (GETREG(HREG, 92) != 0)) {
@@ -778,6 +794,10 @@ static int makeBumpTexture(GAME_PLAY* play, GRAPH* graph1, GRAPH* graph2) {
     }
 
     if ((play->submenu.mode == mSM_MODE_PRERENDER_INIT) || (play->fb_mode == FBDEMO_MODE_CREATE)) {
+#ifdef PC_PLATFORM_3DS
+        pc_plat_diag("mBump: PRERENDER_INIT branch mode=%d fb_mode=%d H80=%d\n",
+                     play->submenu.mode, play->fb_mode, GETREG(HREG, 80));
+#endif
         old_fb = NOW_POLY_OPA_DISP;
         fb_disp = gfxopen(old_fb);
 

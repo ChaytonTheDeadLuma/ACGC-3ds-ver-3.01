@@ -3112,6 +3112,23 @@ void emu64::draw_rectangle(Gtexrect2* texrect) {
     GXSetCullMode(GX_CULL_NONE);
     this->dirty_flags[EMU64_DIRTY_FLAG_GEOMETRYMODE] = true;
 
+#ifdef TARGET_PC
+    {
+        /* TEMP-DIAG: log 32x32 CI4 texrects (item icons) with their NDC rect */
+        static int dbg_n = 0;
+        if (dbg_n < 4000 && tile >= 0 && tile < NUM_TILES &&
+            this->texture_info[tile].width == 32 && this->texture_info[tile].height == 32 &&
+            this->texture_info[tile].format == G_IM_FMT_CI) {
+            pc_plat_diag("ICONRECT tile=%d x0=%.3f y0=%.3f x1=%.3f y1=%.3f "
+                         "tex=%p tlut=%d\n",
+                         tile, x0, y0, x1, y1,
+                         (void*)this->texture_info[tile].img_addr,
+                         this->texture_info[tile].tlut_name);
+            dbg_n++;
+        }
+    }
+#endif
+
     GXClearVtxDesc();
     GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
     GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
@@ -3164,6 +3181,9 @@ void emu64::dirty_check(int tile, int n_tiles, int do_texture_matrix) {
     if (IS_DIRTY(EMU64_DIRTY_FLAG_PRIM_COLOR)) {
         EMU64_TIMED_SEGMENT_BEGIN();
         CLEAR_DIRTY(EMU64_DIRTY_FLAG_PRIM_COLOR);
+#ifdef TARGET_PC
+        pc_plat_diag("PRIMAPPLY color=%08x\n", this->primitive_color.color);
+#endif
         GXSetTevColor(GX_TEVREG1, this->primitive_color.color);
         EMU64_TIMED_SEGMENT_END(dirty_primcolor_time);
     }
@@ -3452,6 +3472,10 @@ void emu64::dl_G_DL(void) {
 
     this->work_ptr = (void*)this->seg2k0(gfx->dma.addr);
 #ifdef TARGET_PC
+    if (gfx->dma.par == G_DL_GXDL) {
+        pc_plat_diag("dl_G_DL GXDL addr=%08x len=%u work=%p disable_polygons=%d\n",
+                     gfx->dma.addr, gfx->dma.len, this->work_ptr, this->disable_polygons);
+    }
     if (this->work_ptr == NULL) {
         return;
     }
@@ -3559,6 +3583,9 @@ void emu64::dl_G_ENDDL() {
 #endif
 
     if (this->DL_stack_level <= 0) {
+#ifdef TARGET_PC
+        pc_plat_diag("emu64 ENDDL-terminate at %p\n", (void*)this->gfx_p);
+#endif
         this->end_dl = TRUE;
     } else {
         /* subtract one because emulator will add one after processing */
@@ -4367,6 +4394,11 @@ void emu64::dl_G_SETPRIMCOLOR() {
         this->primitive_color.raw = this->gfx.setcolor.color;
         this->dirty_flags[EMU64_DIRTY_FLAG_PRIM_COLOR] = true;
     }
+
+#ifdef TARGET_PC
+    pc_plat_diag("PRIMCOLOR color=%08x raw=%08x dirty=%d\n", this->gfx.setcolor.color,
+                 this->primitive_color.raw, this->dirty_flags[EMU64_DIRTY_FLAG_PRIM_COLOR] ? 1 : 0);
+#endif
 
     if (this->fill_tev_color.color.a != this->gfx.setcolor.prim_level) {
         this->fill_tev_color.color.a = this->gfx.setcolor.prim_level;

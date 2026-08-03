@@ -25,7 +25,7 @@ extern int16_t  g_hid_cstick_y;
 uint64_t pc_plat_ticks(void);      /* monotonic tick counter            */
 uint64_t pc_plat_tick_freq(void);  /* ticks per second (SYSCLOCK_ARM11) */
 void     pc_plat_sleep_ms(int ms);
-s64      pc_plat_rtc_secs(void);   /* seconds since GC epoch (Jan 1 2000), or 0 on failure */
+int64_t  pc_plat_rtc_secs(void);  /* seconds since GC epoch (Jan 1 2000), or 0 on failure */
 
 /* --- Large allocations (linear heap, for the 24 MB GC arena fallback) --- */
 void*    pc_plat_linear_alloc(unsigned size);
@@ -35,9 +35,13 @@ unsigned pc_plat_linear_free_bytes(void);  /* free linear heap, bytes */
 /* --- Graphics frame (citro3d) --- */
 void pc_plat_gfx_init(void);
 void pc_plat_gfx_shutdown(void);
-void pc_plat_frame_begin(void);    /* begin frame, bind+clear top target, reset vtx ring */
+void pc_plat_frame_begin(void);    /* begin frame, bind+clear active target, reset vtx ring */
 void pc_plat_frame_end(void);      /* present (syncs to vblank) */
 void pc_plat_wait_vblank(void);    /* block until next vblank (60 Hz retrace) */
+/* Choose which physical 3DS screen the game renders to: 0 = top (400x240),
+ * 1 = bottom (320x240). Applies from the next frame_begin onward. */
+void pc_plat_set_screen(int use_bottom);
+int  pc_plat_screen_is_bottom(void);
 
 /* --- Audio (GC AI -> NDSP) --- drive production once per game frame. */
 void pc_audio_tick(void);
@@ -175,6 +179,33 @@ void pc_plat_draw_verts(const PcPlatVtx* verts, int count, int prim,
  * changes and at frame end; geometry isn't guaranteed on screen until this. */
 void pc_plat_draw_flush(void);
 
+/* --- Free-screen overlay (see pc_3ds_overlay.h) -------------------------
+ * The platform half of the modding API. These are called by pc_3ds_overlay.c
+ * and by pc_plat_frame_end; they may not be re-entrant. The "free screen" is
+ * whichever physical screen the game is not currently rendering to. */
+/* Overlay lifecycle + per-frame render (implemented in pc_3ds_overlay.c). */
+void pc_ovl_init(void);
+void pc_ovl_shutdown(void);
+void pc_ovl_render(void);
+/* Clear the free screen to 'rgba' (0xRRGGBBAA) before overlay content draws. */
+void pc_plat_overlay_clear_frame(unsigned int rgba);
+/* Draw overlay geometry: 'verts' is an array of PcPlatVtx in the free screen's
+ * pixel space (top-left origin). 'tex' is a cached texture handle or NULL for
+ * white (solid colour). A pass-through orthographic projection + a texture*color
+ * TEV is applied; game batching is flushed first. */
+void pc_plat_overlay_draw(const PcPlatVtx* verts, int count, const void* tex);
+/* Enable the overlay scissor to the given half-open pixel rect (top-left
+ * origin); pass an empty rect (x1<=x0 || y1<=y0) to disable it. Applies to the
+ * free screen's stored framebuffer via the same mapping as the overlay
+ * projection. */
+void pc_plat_overlay_scissor(int x0, int y0, int x1, int y1);
+/* Query the free screen size in pixels (landscape, top-left origin). */
+void pc_plat_overlay_screen_size(int* w, int* h);
+/* Release a cached texture by handle (used by pc_ovl_tex_release). */
+void pc_plat_tex_release(void* handle);
+/* Touch panel state (bottom screen, top-left origin, 320x240). */
+void pc_plat_touch_read(int* x, int* y, int* held);
+
 /* --- Textures (citro3d C3D_Tex) --- */
 /* Look up a cached texture by (key=source ptr, hash=content). NULL if absent. */
 void* pc_plat_tex_find(uint32_t key, uint32_t hash);
@@ -190,6 +221,10 @@ int pc_3ds_texture_handle_is_bound(const void* handle);
  * its handle (NULL on failure). wrap_s/wrap_t/filter use GX enum values. */
 void* pc_plat_tex_upload(uint32_t key, uint32_t hash, const unsigned char* rgba,
                          int w, int h, int wrap_s, int wrap_t, int filter);
+/* Same, but the entry is pinned (never evicted by the game's texture cache);
+ * use for the overlay font and mod-registered textures. */
+void* pc_plat_tex_upload_pinned(uint32_t key, uint32_t hash, const unsigned char* rgba,
+                                int w, int h, int wrap_s, int wrap_t, int filter);
 /* Tile linear RGBA8 (top-left origin) for PICA, build/cache a C3D_Tex, return
  * its handle (NULL on failure). wrap_s/wrap_t/filter use GX enum values. */
 void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rgba,
@@ -200,9 +235,14 @@ void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rg
 /* EFB snapshot (GXCopyTex): copy the current top-screen render target into a
  * cached texture keyed by 'dest' (typically &prbuf). GXLoadTexObj checks this
  * before decoding RAM as a GC texture — used for submenu/keyboard backgrounds. */
+void   pc_plat_efb_capture_init(void);
 void   pc_plat_efb_capture_to(void* dest);
+void   pc_plat_efb_capture_finish(void);
 void*  pc_plat_efb_capture_find(uint32_t dest_ptr);
 void   pc_plat_efb_capture_cleanup(void);
+
+/* Write a trace line into the same sdmc:/ac_debug_log.txt used by AC_LOG. */
+void   pc_plat_diag(const char* fmt, ...);
 
 #ifdef __cplusplus
 }

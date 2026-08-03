@@ -73,11 +73,16 @@ static float s_nrmmtx[10][9];           /* normal slots (upper 3x3)          */
 static unsigned char s_nrm_identity[10];
 static int   s_cur_mtx         = 0;
 
-/* Cached combined transform: pv = POST * proj * modelview.
- * Dirty flag set when proj or posmtx changes; gx_flush recomputes on demand. */
 static float  s_pm_cache[16], s_pv_cache[16];
 static int    s_mtx_dirty = 1;
 
+/* s_vp_cache = POST * VP, starts as POST * I (full-screen 0,0,640,480). */
+static float  s_vp_cache[16] = {
+    0.0f,  1.0f, 0.0f,  0.0f,
+   -1.0f,  0.0f, 0.0f,  0.0f,
+    0.0f,  0.0f, 0.5f, -0.5f,
+    0.0f,  0.0f, 0.0f,  1.0f,
+};
 /* Texcoord generation: emu64 emits texel-space texcoords normalized by the
  * independent GX_TEXMTX0/GX_TEXMTX1 matrices. J2D uses GX_IDENTITY. */
 static float s_texmtx[2][8] = {
@@ -176,13 +181,34 @@ static void tev_dump(void) {
 /* Post-projection fixup applied in clip space:
  *  - rotate -90deg about Z for the 3DS top-screen framebuffer orientation
  *  - remap GC/GL NDC z [-1,1] to PICA z [-1,0]  (z' = (z - w) / 2)
- * Row-major. Flip rows 0/1 signs if the image comes out mirrored/rotated. */
+ * Row-major. Flip rows 0/1 signs if the image comes out mirrored/rotated.
+ *
+ * The GX viewport rect (VP) is folded in BEFORE this rotation as
+ * pv = POST * VP * proj * modelview.  VP maps NDC [-1,1] to the GX viewport
+ * rect (GC pixels 0..640 x 0..480, y down) and back to NDC, so a windowed
+ * viewport (the 64x64 hand cursor, 128/256 character windows) renders at the
+ * right size instead of filling the whole 3DS screen.  With the default
+ * full-screen viewport (0,0,640,480) VP is the identity. */
 static const float POST[16] = {
     0.0f,  1.0f, 0.0f,  0.0f,   /* x' =  y           */
    -1.0f,  0.0f, 0.0f,  0.0f,   /* y' = -x           */
     0.0f,  0.0f, 0.5f, -0.5f,   /* z' = (z - w) / 2  */
     0.0f,  0.0f, 0.0f,  1.0f,
 };
+
+/* Viewport matrix: NDC -> viewport rect -> NDC (homogeneous, row-major).
+ * gx = left + (nx+1)*wd/2,  gy = top + (1-ny)*ht/2  (GX y is down, so "top"
+ * is the top of the framebuffer).  Inverse of the full-screen mapping
+ * nx = gx/320 - 1, ny = 1 - gy/240. */
+static void vp_build(float out[16], int x, int y, int w, int h) {
+    float fx = (float)x, fy = (float)y, fw = (float)w, fh = (float)h;
+    out[0]  = fw / 640.0f;            out[1] = 0.0f; out[2] = 0.0f;
+    out[3]  = fx / 320.0f - 1.0f + fw / 640.0f;
+    out[4]  = 0.0f;                   out[5] = fh / 480.0f; out[6] = 0.0f;
+    out[7]  = 1.0f - fy / 240.0f - fh / 480.0f;
+    out[8]  = 0.0f; out[9] = 0.0f; out[10] = 1.0f; out[11] = 0.0f;
+    out[12] = 0.0f; out[13] = 0.0f; out[14] = 0.0f; out[15] = 1.0f;
+}
 
 static void mat4_mul(float* out, const float* a, const float* b) {
     /* out = a * b, row-major */
@@ -349,6 +375,155 @@ static int pc_gx_batch_is_offscreen(int count) {
     return 0;
 }
 
+/* Batch classification: the PICA divides by clip w without near-plane
+ * clipping, so vertices at w<=0 (or |NDC| far outside the viewport) turn
+ * into screen-filling garbage quads, while GL clips them away.  Classify a
+ * batch before drawing:
+ *   0 = fully outside the frustum      -> cull (skip)
+ *   1 = every vertex safely bounded    -> draw directly (fast path)
+ *   2 = some vertex needs clipping     -> clip each triangle (GL behaviour)
+ * clip.w is affine in position, so the 8 AABB corners bound it; only when a
+ * corner is ambiguous do we scan the actual vertices. */
+#define CLIP_DIRECT_BOUND 1.5f
+#define CLIP_W_EPS        0.0001f
+
+static int pc_gx_batch_classify(int count) {
+    float mn[3], mx[3];
+    memcpy(mn, s_aabb_min, sizeof(mn));
+    memcpy(mx, s_aabb_max, sizeof(mx));
+    const float* m = s_pv_cache;
+
+    /* AABB fast pass: inside-bound corners need no per-vertex work; corners
+     * fully outside the same plane cull the whole convex hull. */
+    int outside[6] = {0, 0, 0, 0, 0, 0};
+    int any_amb = 0;
+    for (int ci = 0; ci < 8; ci++) {
+        float ox = (ci & 1) ? mx[0] : mn[0];
+        float oy = (ci & 2) ? mx[1] : mn[1];
+        float oz = (ci & 4) ? mx[2] : mn[2];
+        float cx = m[0]*ox + m[1]*oy + m[2]*oz + m[3];
+        float cy = m[4]*ox + m[5]*oy + m[6]*oz + m[7];
+        float cz = m[8]*ox + m[9]*oy + m[10]*oz + m[11];
+        float cw = m[12]*ox + m[13]*oy + m[14]*oz + m[15];
+        if (cw > 0.0f) {
+            float ndc = (fabsf(cx) > fabsf(cy) ? fabsf(cx) : fabsf(cy));
+            if (fabsf(cz) > ndc) ndc = fabsf(cz);
+            if (ndc > CLIP_DIRECT_BOUND * cw) any_amb = 1;
+        } else {
+            any_amb = 1;
+        }
+        if (cx < -cw) outside[0]++;
+        if (cx >  cw) outside[1]++;
+        if (cy < -cw) outside[2]++;
+        if (cy >  cw) outside[3]++;
+        if (cz < -cw) outside[4]++;
+        if (cz >  cw) outside[5]++;
+    }
+    for (int p = 0; p < 6; p++)
+        if (outside[p] == 8) return 0;
+    if (!any_amb) return 1;
+
+    /* Ambiguous AABB: scan the actual vertices. */
+    int clip_needed = 0;
+    for (int i = 0; i < count; i++) {
+        const float* v = s_cap[i].pos;
+        float cx = m[0]*v[0] + m[1]*v[1] + m[2]*v[2] + m[3];
+        float cy = m[4]*v[0] + m[5]*v[1] + m[6]*v[2] + m[7];
+        float cz = m[8]*v[0] + m[9]*v[1] + m[10]*v[2] + m[11];
+        float cw = m[12]*v[0] + m[13]*v[1] + m[14]*v[2] + m[15];
+        if (cw <= 0.0f) return 2;
+        float ndc = (fabsf(cx) > fabsf(cy) ? fabsf(cx) : fabsf(cy));
+        if (fabsf(cz) > ndc) ndc = fabsf(cz);
+        if (ndc > CLIP_DIRECT_BOUND * cw) clip_needed = 1;
+    }
+    return clip_needed ? 2 : 1;
+}
+
+/* Clip one triangle against the 6 clip planes (w > eps first, then the
+ * x/y/z half-spaces) and emit the resulting fan as NDC pre-divided vertices
+ * (drawn with an identity projView).  Returns vertex count (multiple of 3). */
+static int pc_gx_clip_triangle(const float* m, const PcPlatVtx* t,
+                               PcPlatVtx* out, int out_max) {
+    /* Clip-space polygon with the attributes of each corner.  Attributes are
+     * the full 12 floats (pos+normal+color+uv) so interpolation is uniform. */
+    float  clip[2][16][4];
+    float  attr[2][16][12];
+    int    n = 3;
+    for (int i = 0; i < 3; i++) {
+        const float* v = t[i].pos;
+        clip[0][i][0] = m[0]*v[0] + m[1]*v[1] + m[2]*v[2] + m[3];
+        clip[0][i][1] = m[4]*v[0] + m[5]*v[1] + m[6]*v[2] + m[7];
+        clip[0][i][2] = m[8]*v[0] + m[9]*v[1] + m[10]*v[2] + m[11];
+        clip[0][i][3] = m[12]*v[0] + m[13]*v[1] + m[14]*v[2] + m[15];
+        attr[0][i][0] = t[i].pos[0];    attr[0][i][1] = t[i].pos[1];
+        attr[0][i][2] = t[i].pos[2];
+        attr[0][i][3] = t[i].normal[0]; attr[0][i][4] = t[i].normal[1];
+        attr[0][i][5] = t[i].normal[2];
+        attr[0][i][6] = t[i].color[0];  attr[0][i][7] = t[i].color[1];
+        attr[0][i][8] = t[i].color[2];  attr[0][i][9] = t[i].color[3];
+        attr[0][i][10] = t[i].uv[0];    attr[0][i][11] = t[i].uv[1];
+    }
+    int cur = 0, nxt = 1;
+    for (int p = 0; p < 7; p++) {
+        /* 0 = w>eps, 1 = x>-w, 2 = x<w, 3 = y>-w, 4 = y<w, 5 = z>-w, 6 = z<w */
+        int nn = 0;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            const float* pi = clip[cur][i];
+            const float* pj = clip[cur][j];
+            float fi, fj;
+            switch (p) {
+                case 0: fi = pi[3] - CLIP_W_EPS; fj = pj[3] - CLIP_W_EPS; break;
+                case 1: fi = pi[0] + pi[3];      fj = pj[0] + pj[3];      break;
+                case 2: fi = pi[3] - pi[0];      fj = pj[3] - pj[0];      break;
+                case 3: fi = pi[1] + pi[3];      fj = pj[1] + pj[3];      break;
+                case 4: fi = pi[3] - pi[1];      fj = pj[3] - pj[1];      break;
+                case 5: fi = pi[2] + pi[3];      fj = pj[2] + pj[3];      break;
+                default: fi = pi[3] - pi[2];     fj = pj[3] - pj[2];      break;
+            }
+            if (fi >= 0.0f) {
+                memcpy(clip[nxt][nn], pi, sizeof(clip[nxt][0]));
+                memcpy(attr[nxt][nn], attr[cur][i], sizeof(attr[nxt][0]));
+                nn++;
+            }
+            if ((fi < 0.0f) != (fj < 0.0f)) {
+                float t = fi / (fi - fj);
+                if (t < 0.0f) t = 0.0f;
+                if (t > 1.0f) t = 1.0f;
+                for (int k = 0; k < 4; k++)
+                    clip[nxt][nn][k] = pi[k] + t * (pj[k] - pi[k]);
+                for (int k = 0; k < 12; k++)
+                    attr[nxt][nn][k] = attr[cur][i][k] + t * (attr[cur][j][k] - attr[cur][i][k]);
+                nn++;
+            }
+        }
+        n = nn;
+        if (n < 3) return 0;
+        cur = 1 - cur;
+        nxt = 1 - nxt;
+    }
+    /* Fan the polygon into triangles; positions pre-divided to NDC. */
+    if (n > 16 || n < 3) return 0;
+    int total = 0;
+    for (int i = 1; i + 1 < n; i++) {
+        if (total + 3 > out_max) break;
+        const int idx[3] = { 0, i, i + 1 };
+        for (int k = 0; k < 3; k++) {
+            const float* c = clip[cur][idx[k]];
+            const float* a = attr[cur][idx[k]];
+            float w = c[3] > CLIP_W_EPS ? c[3] : CLIP_W_EPS;
+            PcPlatVtx* o = &out[total + k];
+            o->pos[0] = c[0] / w;  o->pos[1] = c[1] / w;  o->pos[2] = c[2] / w;
+            o->normal[0] = a[3];   o->normal[1] = a[4];   o->normal[2] = a[5];
+            o->color[0] = a[6];    o->color[1] = a[7];
+            o->color[2] = a[8];    o->color[3] = a[9];
+            o->uv[0] = a[10];      o->uv[1] = a[11];
+        }
+        total += 3;
+    }
+    return total;
+}
+
 static void gx_flush(void) {
     int n = s_cap_n;
     s_in_begin = 0;
@@ -366,25 +541,39 @@ static void gx_flush(void) {
         s_sc_dirty = 1;
     }
 
-    /* Combined transform: POST * Projection * Modelview (cached). */
+    /* Combined transform: POST * Viewport * Projection * Modelview (cached). */
     if (s_mtx_dirty) {
         mat4_mul(s_pm_cache, s_proj, s_posmtx[s_cur_mtx]);
-        mat4_mul(s_pv_cache, POST, s_pm_cache);
+        mat4_mul(s_pv_cache, s_vp_cache, s_pm_cache);
         s_mtx_dirty = 0;
     }
 
-    /* Offscreen batch: skip the draw AND all state upload. Like frameskip,
-     * dirty stays set so the next surviving flush applies everything. */
+    /* Offscreen/behind-near-plane batch: skip the draw AND all state upload.
+     * Like frameskip, dirty stays set so the next surviving flush applies
+     * everything.  Classify the batch: 0 = fully outside (cull), 1 = safe
+     * (direct), 2 = straddles the frustum (clip below). */
+    int batch_cls = 0;
     if (s_batch_cull &&
         (s_prim == GX_QUADS ||
          s_prim == GX_TRIANGLES ||
          s_prim == GX_TRIANGLESTRIP ||
-         s_prim == GX_TRIANGLEFAN) &&
-        pc_gx_batch_is_offscreen(n)) {
-        pc_gx_culled_draws++;
-        s_flush_pending_attr = 1;
-        if (PERF_ACTIVE) g_perf_flush_ticks += pc_plat_ticks() - _t0;
-        return;
+         s_prim == GX_TRIANGLEFAN)) {
+        batch_cls = pc_gx_batch_classify(n);
+        if (s_aabb_max[0] < 1.5f && s_aabb_min[0] > -1.5f &&
+            s_aabb_max[1] < 1.5f && s_aabb_min[1] > -1.5f &&
+            s_aabb_max[2] < 1.5f && s_aabb_min[2] > -1.5f) {
+            pc_plat_diag("BATCH prim=%d n=%d cls=%d mtx=%d aabb=[%.3f,%.3f]x[%.3f,%.3f]x[%.3f,%.3f] at=en%d/f=%d/r=%d bl=%d pv00=%.3f pv05=%.3f\n",
+                         s_prim, n, batch_cls, s_cur_mtx,
+                         s_aabb_min[0], s_aabb_max[0], s_aabb_min[1], s_aabb_max[1], s_aabb_min[2], s_aabb_max[2],
+                         s_at_enable, s_at_func, s_at_ref, s_bl_type,
+                         s_pv_cache[0], s_pv_cache[5]);
+        }
+        if (batch_cls == 0) {
+            pc_gx_culled_draws++;
+            s_flush_pending_attr = 1;
+            if (PERF_ACTIVE) g_perf_flush_ticks += pc_plat_ticks() - _t0;
+            return;
+        }
     }
 
     /* Apply this material's depth + cull + alpha-test + scissor state. */
@@ -441,8 +630,35 @@ static void gx_flush(void) {
     }
 
     /* Quads are expanded to triangles; strips are drawn natively; fans are
-     * converted to triangles at accumulation time. */
-    if (s_prim == GX_QUADS) {
+     * converted to triangles at accumulation time.  Batches that straddle the
+     * clip volume (batch_cls == 2) are clipped per triangle here so the PICA
+     * never divides by clip w <= 0 — pre-divided NDC verts drawn with an
+     * identity projView reproduce exactly what GL would have rasterized. */
+    static const float s_ndc_identity[16] = {
+        1,0,0,0,  0,1,0,0,  0,0,1,0,  0,0,0,1
+    };
+    static PcPlatVtx s_clipbuf[6144];
+    if (batch_cls == 2) {
+        int tn = 0;
+        if (s_prim == GX_QUADS) {
+            for (int q = 0; q + 4 <= n && tn < 6000; q += 4) {
+                PcPlatVtx tri[3];
+                tri[0] = s_cap[q+0]; tri[1] = s_cap[q+1]; tri[2] = s_cap[q+2];
+                tn += pc_gx_clip_triangle(s_pv_cache, tri, s_clipbuf + tn, 6144 - tn);
+                tri[0] = s_cap[q+0]; tri[1] = s_cap[q+2]; tri[2] = s_cap[q+3];
+                tn += pc_gx_clip_triangle(s_pv_cache, tri, s_clipbuf + tn, 6144 - tn);
+            }
+        } else {
+            for (int i = 0; i + 3 <= n && tn < 6000; i += 3) {
+                tn += pc_gx_clip_triangle(s_pv_cache, &s_cap[i], s_clipbuf + tn,
+                                          6144 - tn);
+            }
+        }
+        if (tn > 0) {
+            pc_plat_draw_verts(s_clipbuf, tn, PC_PRIM_TRIANGLES,
+                               s_ndc_identity, tex);
+        }
+    } else if (s_prim == GX_QUADS) {
         int tn = 0;
         for (int q = 0; q + 4 <= n; q += 4) {
             s_exp[tn++] = s_cap[q+0];
@@ -783,6 +999,10 @@ void GXSetViewport(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
     int ix = (int)left, iy = (int)top, iw = (int)wd, ih = (int)ht;
     if (ix != s_vp_x || iy != s_vp_y || iw != s_vp_w || ih != s_vp_h) {
         s_vp_x = ix; s_vp_y = iy; s_vp_w = iw; s_vp_h = ih;
+        float vp[16];
+        vp_build(vp, ix, iy, iw, ih);
+        mat4_mul(s_vp_cache, POST, vp);
+        s_mtx_dirty = 1;
     }
 }
 
@@ -967,7 +1187,7 @@ static void unpack_rgba8(u32 c, float* f) {  /* 0xRRGGBBAA */
     f[2]=((c>> 8)&0xFF)/255.0f; f[3]=( c     &0xFF)/255.0f;
 }
 void GXSetTevKColor(u32 id, u32 color) { flush_if_complete(); s_state_dirty = 1; if (id < 4) { unpack_rgba8(color, s_tev.kcolor[id]); s_tev_dirty = 1; } }
-void GXSetTevColor(u32 id, u32 color)  { flush_if_complete(); s_state_dirty = 1; if (id < 4) { if (id == 0) { unpack_gxcolor(color, s_tev.creg[id]); } else { unpack_rgba8(color, s_tev.creg[id]); } s_tev_dirty = 1; } }
+void GXSetTevColor(u32 id, u32 color)  { flush_if_complete(); s_state_dirty = 1; if (id < 4) { if (id == 0) { unpack_gxcolor(color, s_tev.creg[id]); } else { unpack_rgba8(color, s_tev.creg[id]); } s_tev_dirty = 1; } pc_plat_diag("TEVREG id=%d c=%08x -> [%.2f,%.2f,%.2f,%.2f]\n", id, color, s_tev.creg[id][0], s_tev.creg[id][1], s_tev.creg[id][2], s_tev.creg[id][3]); }
 void GXSetTevColorS10(u32 id, s16 r, s16 g, s16 b, s16 a) {
     flush_if_complete(); s_state_dirty = 1;
     if (id >= 4) return;

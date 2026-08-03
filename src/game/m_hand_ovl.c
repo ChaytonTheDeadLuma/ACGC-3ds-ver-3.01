@@ -968,7 +968,6 @@ static void mHD_hand_shape_draw(Submenu* submenu, GAME* game, int shadow_flag) {
         CLOSE_DISP(graph);
     }
 }
-
 static void mHD_hand_ovl_draw(Submenu* submenu, GAME* game) {
     mHD_Ovl_c* hand_ovl = submenu->overlay->hand_ovl;
     GRAPH* graph = game->graph;

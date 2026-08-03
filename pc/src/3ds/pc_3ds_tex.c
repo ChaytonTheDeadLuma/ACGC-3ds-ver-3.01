@@ -98,6 +98,7 @@ extern void pc_3ds_gx_flush_if_complete(void);  /* in pc_3ds_gx.c */
 /* --- temporary texture diagnostics (printed from VIWaitForRetrace) --- */
 int g_dbg_load_ok = 0, g_dbg_load_fail = 0, g_dbg_load_skip = 0,
     g_dbg_load_cached = 0, g_dbg_load_unkfmt = 0;
+int g_dbg_efb_hits = 0; /* EFB-snapshot bypass hits in GXLoadTexObj */
 
 /* --- TLUT slots --- (is_be: 1 = ROM/JSystem big-endian, 0 = emu64 native LE) */
 static struct { const void* data; int format; int n_entries; int is_be; } s_tlut[16];
@@ -362,7 +363,7 @@ void GXLoadTexObj(void* obj, u32 id) {
     /* EFB snapshot bypass (prbuf submenu backgrounds from GXCopyTex). */
     {
         void* efb = pc_plat_efb_capture_find(key);
-        if (efb) { s_tex_for_map[id] = efb; s_last_active_tex = efb; g_dbg_load_cached++; return; }
+        if (efb) { s_tex_for_map[id] = efb; s_last_active_tex = efb; g_dbg_load_cached++; g_dbg_efb_hits++; return; }
     }
 
     /* Cache hit: bind existing C3D_Tex. */

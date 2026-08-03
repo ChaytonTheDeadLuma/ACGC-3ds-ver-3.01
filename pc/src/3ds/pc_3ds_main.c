@@ -106,7 +106,10 @@ void pc_platform_swap_buffers(void) {
     pc_plat_frame_end();
 }
 
-/* Pump input; B+X+START combo requests quit (matching GC debug mode). */
+/* Pump input; B+X+START combo requests quit (matching GC debug mode).
+ * ZL+ZR (New 3DS) or L+R+SELECT toggles which screen the game renders on. */
+static int s_use_bottom_screen = 0;
+
 int pc_platform_poll_events(void) {
     hidScanInput();
     g_hid_keys_held = hidKeysHeld();
@@ -118,9 +121,17 @@ int pc_platform_poll_events(void) {
 
     /* C-stick read requires IR service init; skip for now (always 0). */
 
-    uint32_t held = hidKeysHeld();
+    uint32_t held   = hidKeysHeld();
+    uint32_t pressed = hidKeysDown();
     if ((held & KEY_B) && (held & KEY_X) && (held & KEY_START))
         g_pc_running = 0;
+
+    /* Screen switch: ZL+ZR (New 3DS) or L+R+SELECT (any 3DS). */
+    if (((pressed & KEY_ZL) && (pressed & KEY_ZR)) ||
+        ((held & KEY_L) && (held & KEY_R) && (pressed & KEY_SELECT))) {
+        s_use_bottom_screen = !s_use_bottom_screen;
+        pc_plat_set_screen(s_use_bottom_screen);
+    }
     return g_pc_running;
 }
 
@@ -135,6 +146,8 @@ int main(int argc, char** argv) {
     threadOnException(exc_handler, s_exc_stack + sizeof(s_exc_stack), &s_exc_data);
 
     pc_plat_gfx_init();
+    extern void pc_3ds_ovl_demo_init(void);
+    pc_3ds_ovl_demo_init();
 #ifndef PC_3DS_NO_DEBUG_TEXT
     consoleInit(GFX_BOTTOM, NULL);
     setvbuf(stdout, NULL, _IONBF, 0);  /* unbuffered: every line shows immediately */

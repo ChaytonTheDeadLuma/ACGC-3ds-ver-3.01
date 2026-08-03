@@ -178,6 +178,52 @@ static void graph_task_set00(GRAPH* this) {
             emu64_init();
             emu64_set_ucode_info(2, ucode);
             emu64_set_first_ucode(ucode[0].ucode_p);
+#ifdef TARGET_PC
+            {
+                /* Probe: is the EFB-copy G_DL_GXDL entry actually present in the
+                 * poly-opaque arena that emu64 is about to execute? */
+                Gfx* pb = this->Gfx_list00;   /* sys_dynamic.poly_opa = polygon_opaque_thaga base */
+                Gfx* pt = (Gfx*)this->polygon_opaque_thaga.thaGfx.head_p;
+                Gfx* s;
+                int found = 0;
+                for (s = pb; s < pt; s++) {
+                    u32 w0 = s->words.w0;
+                    if (((w0 >> 24) & 0xFF) == 0xDE) {
+                        u32 par = (w0 >> 16) & 0xFF;
+                        if (par == 2) {
+                            pc_plat_diag("task00: GXDL entry at %p off=%d len=%u\n",
+                                         (void*)s, (int)(s - pb), w0 & 0xFFFF);
+                            found++;
+                            break;
+                        }
+                    }
+                }
+                pc_plat_diag("task00: poly_opa base=%p tail=%p size=%d gxdl=%d\n",
+                             (void*)pb, (void*)pt, (int)(pt - pb), found);
+                {
+                    /* Dump the LIGHT segment (Gfx_list09): the prerender records a
+                     * gSPDisplayList(fb_disp) there to reach the EFB-copy GXDL. */
+                    Gfx* lb = this->Gfx_list09;
+                    Gfx* lt = (Gfx*)this->light_thaga.thaGfx.head_p;
+                    int n = (int)(lt - lb);
+                    int i, lfound = 0;
+                    pc_plat_diag("task00: light base=%p tail=%p size=%d\n",
+                                 (void*)lb, (void*)lt, n);
+                    for (i = 0; i < n && i < 64; i++) {
+                        u32 w0 = lb[i].words.w0;
+                        if (((w0 >> 24) & 0xFF) == 0xDE) {
+                            u32 par = (w0 >> 16) & 0xFF;
+                            if (par == 0) {
+                                pc_plat_diag("task00: light[%d] PUSH -> %08x\n",
+                                             i, (u32)lb[i].words.w1);
+                                lfound++;
+                            }
+                        }
+                    }
+                    if (!lfound) pc_plat_diag("task00: light no PUSH-DL\n");
+                }
+            }
+#endif
             PC_DIAG(3, "graph_task_set00: emu64_taskstart(Gfx_list05=%p)\n", (void*)this->Gfx_list05);
             emu64_taskstart(this->Gfx_list05); /* work data */
 #ifdef TARGET_PC

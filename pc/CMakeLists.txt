@@ -25,6 +25,7 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG -fno-delete-null-pointer-checks -fno-l
 option(PC_CONSOLE "Show console window (disables -mwindows, useful for debugging)" OFF)
 option(PC_USE_GLES "Use OpenGL ES 3.2 instead of OpenGL 3.3" OFF)
 option(PC_3DS_NO_DEBUG_TEXT "Disable debug text on 3DS bottom screen and perf.txt output (3DS only)" OFF)
+option(PC_3DS_DEBUG_INFO "Build 3DS target with -g -O1 for gdb (Azahar stub) source-level debugging (3DS only)" ON)
 option(PC_TEV_AUDIT "Log TEV stage-count distribution on drawn geometry (3DS/PICA200 port feasibility)" OFF)
 option(PC_PLATFORM_3DS "Build for Nintendo 3DS (devkitARM + citro3d) instead of SDL2/OpenGL" OFF)
 
@@ -67,6 +68,11 @@ if(PC_PLATFORM_3DS)
     add_compile_definitions(PC_PLATFORM_3DS)
     message(STATUS "PC_PLATFORM_3DS enabled: targeting Nintendo 3DS (libctru/citro3d). "
                    "SDL2/OpenGL backend disabled. (Port in progress — see 3ds/PORTING.md.)")
+    if(PC_3DS_DEBUG_INFO)
+        # Full debug info so gdb (Azahar stub) can use file:line breakpoints and
+        # read variables in the game + port code. Bigger ELF, slower load.
+        add_compile_options(-g -O1)
+    endif()
 endif()
 
 if(PC_PLATFORM_3DS AND PC_3DS_NO_DEBUG_TEXT)
@@ -358,6 +364,11 @@ if(PC_PLATFORM_3DS)
 set(PC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_main.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_platform.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_overlay.c   # free-screen mod API
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_ui.c        # immediate-mode UI toolkit
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_map.c       # game save/field -> plain-C bridge
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_inventory.c # game inventory -> plain-C bridge
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_ovl_demo.c  # example overlay mod
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_stubs.c
     # Platform-neutral pc_*.c folded back in as they're ported (see 3ds/PORTING.md):
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_os.c          # Dolphin OS: memory arena, timing
