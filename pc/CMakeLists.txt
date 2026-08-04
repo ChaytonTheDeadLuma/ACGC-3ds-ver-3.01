@@ -25,9 +25,15 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG -fno-delete-null-pointer-checks -fno-l
 option(PC_CONSOLE "Show console window (disables -mwindows, useful for debugging)" OFF)
 option(PC_USE_GLES "Use OpenGL ES 3.2 instead of OpenGL 3.3" OFF)
 option(PC_3DS_NO_DEBUG_TEXT "Disable debug text on 3DS bottom screen and perf.txt output (3DS only)" OFF)
-option(PC_3DS_DEBUG_INFO "Build 3DS target with -g -O1 for gdb (Azahar stub) source-level debugging (3DS only)" ON)
+option(PC_3DS_DEBUG_INFO "Build 3DS target with -g for gdb (Azahar stub) source-level debugging (3DS only). Game code still compiles at PC_3DS_GAME_OPT (default -O1)." OFF)
 option(PC_TEV_AUDIT "Log TEV stage-count distribution on drawn geometry (3DS/PICA200 port feasibility)" OFF)
 option(PC_PLATFORM_3DS "Build for Nintendo 3DS (devkitARM + citro3d) instead of SDL2/OpenGL" OFF)
+
+# Optimization level for the game/decomp sources on 3DS only. These are
+# K&R-era sources relying on UB (see note above on -fno-* flags); -O1 is the
+# known-good default. Raise to -O2 for more speed after hardware testing —
+# GCC may exploit the UB differently at -O2 and crash on real hardware.
+set(PC_3DS_GAME_OPT "-O1" CACHE STRING "Optimization for game/decomp sources on the 3DS target (default -O1).")
 
 # =============================================================================
 # 32-bit enforcement (required: JSystem casts pointers to u32)
@@ -71,7 +77,8 @@ if(PC_PLATFORM_3DS)
     if(PC_3DS_DEBUG_INFO)
         # Full debug info so gdb (Azahar stub) can use file:line breakpoints and
         # read variables in the game + port code. Bigger ELF, slower load.
-        add_compile_options(-g -O1)
+        # (Optimization comes from PC_3DS_GAME_OPT for game sources, -O3 for PC code.)
+        add_compile_options(-g)
     endif()
 endif()
 
@@ -502,8 +509,13 @@ add_compile_options($<$<COMPILE_LANGUAGE:C>:-Dnullptr=NULL>)
 # () means "unspecified args" → compatible. Use gnu89 for all decomp C sources.
 # -fpermissive: on GCC 12+ also downgrades unnamed-param errors to warnings;
 # on GCC <12 it's silently ignored for C (unnamed params fixed in source).
-set(DECOMP_C_WARN_FLAGS "-w;-std=gnu89;-fpermissive")
-set(DECOMP_CXX_WARN_FLAGS "-w;-fpermissive")
+if(PC_PLATFORM_3DS)
+    set(DECOMP_C_WARN_FLAGS "-w;-std=gnu89;-fpermissive;${PC_3DS_GAME_OPT}")
+    set(DECOMP_CXX_WARN_FLAGS "-w;-fpermissive;${PC_3DS_GAME_OPT}")
+else()
+    set(DECOMP_C_WARN_FLAGS "-w;-std=gnu89;-fpermissive")
+    set(DECOMP_CXX_WARN_FLAGS "-w;-fpermissive")
+endif()
 set_source_files_properties(${GAME_C_SOURCES}
     PROPERTIES COMPILE_OPTIONS "${DECOMP_C_WARN_FLAGS}"
 )
@@ -521,7 +533,11 @@ set_source_files_properties(
 # jaudio_NES and libforest decomp files contain PC-port additions using C99/C11
 # features (for-loop declarations, declarations after labels). Override all of them
 # to gnu11. Files already set to LANGUAGE CXX above are unaffected (CXX wins).
-set(DECOMP_C11_WARN_FLAGS "-w;-std=gnu11;-fpermissive")
+if(PC_PLATFORM_3DS)
+    set(DECOMP_C11_WARN_FLAGS "-w;-std=gnu11;-fpermissive;${PC_3DS_GAME_OPT}")
+else()
+    set(DECOMP_C11_WARN_FLAGS "-w;-std=gnu11;-fpermissive")
+endif()
 file(GLOB _JAUDIO_C_FILES
     "${DECOMP_ROOT}/src/static/jaudio_NES/game/*.c"
     "${DECOMP_ROOT}/src/static/jaudio_NES/internal/*.c"
@@ -544,6 +560,17 @@ set_source_files_properties(${DECOMP_C11_EXTRA_FILES}
 set_source_files_properties(${GAME_CXX_SOURCES}
     PROPERTIES COMPILE_OPTIONS "${DECOMP_CXX_WARN_FLAGS}"
 )
+
+# emu64.c is the RSP/GX microcode interpreter — the single hottest CPU path on
+# the 3DS (game logic + geometry transform). Desktop builds it at -O2 with the
+# same GCC; keep that here. (LANGUAGE CXX is set above; re-setting
+# COMPILE_OPTIONS also drops the -std=gnu11-as-C++ warning from the jaudio glob.)
+if(PC_PLATFORM_3DS)
+    set_source_files_properties(
+        "${DECOMP_ROOT}/src/static/libforest/emu64/emu64.c"
+        PROPERTIES COMPILE_OPTIONS "-O2;-w;-fpermissive"
+    )
+endif()
 
 # PC port code: enable warnings to catch bugs in code we control
 set(PC_C_SOURCES ${PC_SOURCES})
@@ -654,12 +681,22 @@ set_target_properties(ac_pc PROPERTIES
 
 # 3DS: turn the linked ELF into a Homebrew Launcher .3dsx (runnable in Azahar / on
 # hardware). A .cia/romfs packaging step comes later (see 3ds/PORTING.md).
+# The .3dsx gets an SMDH metadata header (icon + title/description/author) built
+# from 3ds/Logov2.png so it shows a logo in Homebrew Launcher / Azahar.
 if(PC_PLATFORM_3DS)
     add_custom_command(TARGET ac_pc POST_BUILD
+        COMMAND "$ENV{DEVKITPRO}/tools/bin/smdhtool"
+                --create
+                "Animal Crossing GC"
+                "Animal Crossing Port from the Gamecube to the 3ds"
+                "Dia <3"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../3ds/Logov2.png"
+                "${CMAKE_BINARY_DIR}/bin/AnimalCrossing.smdh"
         COMMAND "$ENV{DEVKITPRO}/tools/bin/3dsxtool"
+                --smdh=${CMAKE_BINARY_DIR}/bin/AnimalCrossing.smdh
                 "$<TARGET_FILE:ac_pc>"
                 "${CMAKE_BINARY_DIR}/bin/AnimalCrossing.3dsx"
-        COMMENT "Creating AnimalCrossing.3dsx"
+        COMMENT "Creating AnimalCrossing.smdh + AnimalCrossing.3dsx"
         VERBATIM
     )
 endif()

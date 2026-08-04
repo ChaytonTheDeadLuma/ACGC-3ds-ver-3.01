@@ -8,6 +8,9 @@
 #include <dirent.h>
 #include "types.h"
 #include "pc_disc.h"
+#ifdef PC_PLATFORM_3DS
+#include "3ds/pc_3ds_backend.h"
+#endif
 
 extern int g_pc_verbose;
 
@@ -286,6 +289,11 @@ static int str_ends_ci(const char* s, const char* suffix) {
 }
 
 static int find_disc_image(char* out_path, int out_sz) {
+#ifdef PC_PLATFORM_3DS
+    /* newlib opendir() cannot list sdmc:/ (libctru's sdmc devoptab has no
+     * directory hooks), so scan the SD with the FS service instead. */
+    if (pc_plat_find_disc_image(out_path, out_sz)) return 1;
+#endif
     static const char* dirs[] = { ".", "orig", "rom", NULL };
     int d;
 

@@ -4,8 +4,10 @@
 #include <3ds.h>
 #include <citro3d.h>
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <malloc.h>          /* mallinfo() for pc_plat_heap_free_bytes */
 #include "pc_3ds_backend.h"
 #include "pc_3ds_overlay.h"
 #include "vshader_shbin.h"   /* generated: vshader_shbin[] + vshader_shbin_size */
@@ -13,6 +15,7 @@
 #define AC_LOG_PATH "sdmc:/ac_debug_log.txt"
 static FILE* s_log = NULL;
 static int s_log_frame = 0;
+int s_frame_had_ci8 = 0;   /* TEMP-DIAG: set when a CI8 texture uploads this frame */
 #define AC_LOG(...) do { if (s_log) { fprintf(s_log, __VA_ARGS__); fflush(s_log); } } while(0)
 
 /* Exported diag writer so other 3DS TUs (pc_3ds_gx.c, pc_3ds_tex.c) and
@@ -63,10 +66,80 @@ int64_t  pc_plat_rtc_secs(void) {
     return unix_secs - 946684800LL;                    /* 1970 -> GC 2000 epoch */
 }
 
-/* --- Large allocations (linear heap fallback for the 24 MB GC arena) --- */
+/* --- Large allocations (linear heap) --- */
 void*    pc_plat_linear_alloc(unsigned size) { return linearAlloc(size); }
 void     pc_plat_linear_free(void* p)        { linearFree(p); }
 unsigned pc_plat_linear_free_bytes(void)     { return (unsigned)linearSpaceFree(); }
+
+/* Free space in the newlib malloc heap (the game's MEM1 arena, ARAM and JKR
+ * heaps all draw from it). newlib exposes mallinfo()/mallinfo2() via <malloc.h>
+ * on ARM (arm-none-eabi). */
+unsigned pc_plat_heap_free_bytes(void) {
+    struct mallinfo mi = mallinfo();
+    return (unsigned)mi.fordblks;
+}
+
+/* --- Disc-image discovery (sdmc directory scan via the FS service) --- */
+static int path_has_image_ext(const char* name) {
+    size_t len = strlen(name);
+    const char* low = name + len;   /* compare case-insensitively from the end */
+    static const char* kExt[] = { ".iso", ".gcm", ".ciso" };
+    int i;
+    for (i = 0; i < 3; i++) {
+        size_t el = strlen(kExt[i]);
+        if (len >= el && strcasecmp(low - el, kExt[i]) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+int pc_plat_find_disc_image(char* out_path, int out_sz) {
+    static const char* kDirs[] = {
+        "/3ds/rom", "/3ds/acgc/rom", "/rom", "/3ds", "/", NULL
+    };
+    FS_Archive sdmc = 0;
+    int d;
+
+    if (R_FAILED(FSUSER_OpenArchive(&sdmc, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, ""))))
+        return 0;
+
+    for (d = 0; kDirs[d]; d++) {
+        Handle dir = 0;
+        u16 path16[128];
+        int i;
+
+        for (i = 0; kDirs[d][i] && i < 127; i++)
+            path16[i] = (u16)(unsigned char)kDirs[d][i];
+        path16[i] = 0;
+
+        if (R_FAILED(FSUSER_OpenDirectory(&dir, sdmc, fsMakePath(PATH_UTF16, path16))))
+            continue;
+
+        for (;;) {
+            u32 nread = 0;
+            FS_DirectoryEntry ent[8];
+            int e;
+            if (R_FAILED(FSDIR_Read(dir, &nread, 8, ent)) || nread == 0)
+                break;
+            for (e = 0; e < (int)nread; e++) {
+                char name[256];
+                if (ent[e].attributes & FS_ATTRIBUTE_DIRECTORY)
+                    continue;
+                utf16_to_utf8((u8*)name, ent[e].name, sizeof(name) - 1);
+                name[sizeof(name) - 1] = '\0';
+                if (path_has_image_ext(name)) {
+                    snprintf(out_path, out_sz, "sdmc:%s/%s", kDirs[d], name);
+                    FSDIR_Close(dir);
+                    FSUSER_CloseArchive(sdmc);
+                    return 1;
+                }
+            }
+        }
+        FSDIR_Close(dir);
+    }
+    FSUSER_CloseArchive(sdmc);
+    return 0;
+}
 
 /* --- Graphics --- */
 #define TOP_W 400
@@ -197,8 +270,14 @@ typedef struct {
 
 void pc_plat_gfx_init(void) {
     gfxInitDefault();
+    /* Release (PC_3DS_NO_DEBUG_TEXT): keep s_log closed so every AC_LOG /
+     * pc_plat_diag call in the hot render/logic path early-outs instead of
+     * doing synchronous fprintf+fflush to sdmc every frame (SD I/O is the
+     * single biggest hidden per-frame cost on real hardware). */
+#ifndef PC_3DS_NO_DEBUG_TEXT
     s_log = fopen(AC_LOG_PATH, "w");
     if (s_log) { fprintf(s_log, "=== AC 3DS debug log ===\n"); fflush(s_log); }
+#endif
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 2);
     s_top = C3D_RenderTargetCreate(TOP_H, TOP_W, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
     C3D_RenderTargetSetOutput(s_top, GFX_TOP, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
@@ -299,6 +378,14 @@ void pc_plat_set_screen(int use_bottom) {
 
 int pc_plat_screen_is_bottom(void) {
     return s_rt == s_bottom;
+}
+
+float pc_plat_aspect_factor(void) {
+    float gc_aspect  = 640.0f / 480.0f;   /* GameCube 4:3 */
+    float win_aspect = (float)(pc_plat_screen_is_bottom() ? BOT_W : TOP_W) / (float)TOP_H;
+    if (win_aspect > gc_aspect + 0.01f)
+        return gc_aspect / win_aspect;
+    return 1.0f;
 }
 
 /* Draw the hardcoded test triangle (identity transform) — proves the vertex
@@ -921,6 +1008,42 @@ void* pc_plat_tex_upload_ex(uint32_t key, uint32_t hash, const unsigned char* rg
     C3D_TexUpload(&e->tex, tiled);
     linearFree(tiled);
 
+    if (fmt == 8) {
+        s_frame_had_ci8 = 1;
+        int nz = 0, tot = w * h;
+        for (int i = 0; i < tot; i++) if (rgba[i*4+3] > 8) nz++;
+        AC_LOG("CI8 dump key=%x %dx%d tlut=%d nz=%d/%d px0=%02x%02x%02x%02x px1=%02x%02x%02x%02x\n",
+               (unsigned)key, w, h, tlut_name, nz, tot,
+               rgba[0], rgba[1], rgba[2], rgba[3],
+               rgba[4], rgba[5], rgba[6], rgba[7]);
+        if (w <= 64 && h <= 64) {
+            int a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+            for (int i = 0; i < tot; i++) {
+                int aa = rgba[i*4+3];
+                if (aa == 0) a0++; else if (aa < 128) a1++; else if (aa < 254) a2++; else a3++;
+            }
+            AC_LOG("CI8 alpha key=%x nz=%d a0=%d a1=%d a2=%d a3=%d\n", (unsigned)key, nz, a0, a1, a2, a3);
+            {
+                int cx = w/2, cy = h/2;
+                const u8* pc0 = &rgba[(cy*w+cx)*4];
+                AC_LOG("CI8 center key=%x (%d,%d)=%02x%02x%02x%02x topmid=%02x%02x%02x%02x leftmid=%02x%02x%02x%02x\n",
+                       (unsigned)key, cx, cy, pc0[0], pc0[1], pc0[2], pc0[3],
+                       rgba[(2*w+cx)*4], rgba[(2*w+cx)*4+1], rgba[(2*w+cx)*4+2], rgba[(2*w+cx)*4+3],
+                       rgba[(cy*w+2)*4], rgba[(cy*w+2)*4+1], rgba[(cy*w+2)*4+2], rgba[(cy*w+2)*4+3]);
+            }
+            AC_LOG("CI8 map key=%x %dx%d\n", (unsigned)key, w, h);
+            for (int yy = 0; yy < h; yy++) {
+                char line[96]; int li = 0;
+                for (int xx = 0; xx < w; xx++) {
+                    const u8* px = &rgba[(yy*w+xx)*4];
+                    line[li++] = px[3] > 128 ? '#' : (px[3] > 8 ? '+' : '.');
+                }
+                line[li] = 0;
+                AC_LOG("%s\n", line);
+            }
+        }
+    }
+
     GPU_TEXTURE_FILTER_PARAM f = filter ? GPU_LINEAR : GPU_NEAREST;
     C3D_TexSetFilter(&e->tex, f, f);
     GPU_TEXTURE_WRAP_PARAM gs = (wrap_s == 0) ? GPU_CLAMP_TO_EDGE : (wrap_s == 2) ? GPU_MIRRORED_REPEAT : GPU_REPEAT;
@@ -1472,5 +1595,100 @@ void pc_plat_frame_end(void) {
     C3D_FrameEnd(0);
     if (s_pending_cap_dest)
         pc_plat_efb_capture_finish();   /* queue drained: safe synchronous readback */
+
+    /* TEMP-DIAG: dump the top screen as ASCII when CI8 textures were used. */
+    {
+        extern int s_frame_had_ci8;
+        static int dump_n = 0;
+        if (s_frame_had_ci8 && s_cap_ready && dump_n < 14 && s_top) {
+            s_frame_had_ci8 = 0;
+            dump_n++;
+            int fw = 240, fh = 400;
+            u32 xfer = GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |
+                       GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
+                       GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8) |
+                       GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO);
+            C3D_SyncDisplayTransfer((u32*)s_top->frameBuf.colorBuf, GX_BUFFER_DIM(fw, fh),
+                                    (u32*)s_cap_linear, GX_BUFFER_DIM(fw, fh), xfer);
+            AC_LOG("--- SCREEN dump %d ---\n", dump_n);
+            /* Raw RGBA at the icon grid slots: slot (c,r), c=0..4, r=0..2.
+             * Grid: LCD x0=271+30*c, y0=118+24*r, 30x24 px per slot.
+             * Print all 4 bytes to resolve framebuffer byte order. */
+            {
+                AC_LOG("ref winbody (300,200):");
+                for (int k = 0; k < 4; k++) {
+                    int ly = 200, lx = 300;
+                    int bx = fw - 1 - ly, by = fh - 1 - lx;
+                    const u8* p = s_cap_linear + (bx * fw + by) * 4;
+                    AC_LOG(" %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
+                }
+                AC_LOG("\n");
+                AC_LOG("ref winleft (256,130):");
+                for (int k = 0; k < 4; k++) {
+                    int ly = 130, lx = 256;
+                    int bx = fw - 1 - ly, by = fh - 1 - lx;
+                    const u8* p = s_cap_linear + (bx * fw + by) * 4;
+                    AC_LOG(" %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
+                }
+                AC_LOG("\n");
+                AC_LOG("ref titlebar (300,75):");
+                for (int k = 0; k < 4; k++) {
+                    int ly = 75, lx = 300;
+                    int bx = fw - 1 - ly, by = fh - 1 - lx;
+                    const u8* p = s_cap_linear + (bx * fw + by) * 4;
+                    AC_LOG(" %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
+                }
+                AC_LOG("\n");
+                AC_LOG("ref outside (150,130):");
+                for (int k = 0; k < 4; k++) {
+                    int ly = 130, lx = 150;
+                    int bx = fw - 1 - ly, by = fh - 1 - lx;
+                    const u8* p = s_cap_linear + (bx * fw + by) * 4;
+                    AC_LOG(" %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
+                }
+                AC_LOG("\n");
+                for (int r = 0; r < 3; r++) {
+                    for (int c = 0; c < 5; c++) {
+                        int lx0 = 271 + 30*c, ly0 = 118 + 24*r;
+                        AC_LOG("slot %d,%d:", c, r);
+                        for (int dy = 2; dy < 24; dy += 5) {
+                            int ly = ly0 + dy, lx = lx0 + 14;
+                            int bx = fw - 1 - ly, by = fh - 1 - lx;
+                            const u8* p = s_cap_linear + (bx * fw + by) * 4;
+                            AC_LOG(" %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
+                        }
+                        AC_LOG("\n");
+                    }
+                }
+            }
+            /* Crop the submenu grid area: LCD x 180..400, y 60..220, 2x2/char. */
+            for (int row = 0; row < 80; row++) {
+                char line[120]; int li = 0;
+                for (int col = 0; col < 110; col++) {
+                    int lx = 180 + col*2, ly = 60 + row*2;
+                    int bx = fw - 1 - ly, by = fh - 1 - lx;
+                    const u8* p = s_cap_linear + (bx * fw + by) * 4;
+                    int r = p[0], g = p[1], b = p[2];
+                    float lum = 0.299f*r + 0.587f*g + 0.114f*b;
+                    char ch;
+                    if (r > 200 && g < 160 && b < 160) ch = 'R';
+                    else if (b > 200 && r < 160) ch = 'B';
+                    else if (g > 200 && r < 160 && b < 160) ch = 'G';
+                    else if (r > 200 && g > 200 && b < 160) ch = 'Y';
+                    else if (lum > 200) ch = '#';
+                    else if (lum > 120) ch = 'X';
+                    else if (lum > 40) ch = '+';
+                    else if (lum > 10) ch = '.';
+                    else ch = ' ';
+                    line[li++] = ch;
+                }
+                line[li] = 0;
+                AC_LOG("%s\n", line);
+            }
+        } else {
+            s_frame_had_ci8 = 0;
+        }
+    }
+
     AC_LOG("--- FRAME %d END ---\n", s_log_frame);
 }

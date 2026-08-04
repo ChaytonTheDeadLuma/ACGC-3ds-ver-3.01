@@ -63,6 +63,9 @@ if [ ! -f build.ninja ]; then
     cmake .. -G "Ninja" \
         -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
         -DPC_PLATFORM_3DS=ON
+    # Debug build (per-frame SD logs + -g for gdb.sh) is the default via
+    # build_3ds.sh; for the max-speed build (no sdmc logging, no -g) run
+    # build_3ds_release.sh instead.
 fi
 
 echo "=== Building ==="

@@ -923,6 +923,45 @@ int pc_3ds_inventory_mail_icon(int icon, u8* rgba) {
 /* Inventory state                                                        */
 /* ===================================================================== */
 
+void pc_3ds_inventory_move(int a, int b) {
+    if (Now_Private == NULL) return;
+    if (a < 0 || a >= PC3DS_INV_SLOTS || b < 0 || b >= PC3DS_INV_SLOTS) return;
+    if (a == b) return;
+
+    /* Swap the item and its 2-bit condition together so presents and quest
+     * items keep their state when relocated. */
+    mActor_name_t item_a = Now_Private->inventory.pockets[a];
+    mActor_name_t item_b = Now_Private->inventory.pockets[b];
+    u32 cond_a = mPr_GET_ITEM_COND(Now_Private->inventory.item_conditions, a);
+    u32 cond_b = mPr_GET_ITEM_COND(Now_Private->inventory.item_conditions, b);
+
+    Now_Private->inventory.pockets[a] = item_b;
+    Now_Private->inventory.pockets[b] = item_a;
+    Now_Private->inventory.item_conditions = mPr_SET_ITEM_COND(Now_Private->inventory.item_conditions, a, cond_b);
+    Now_Private->inventory.item_conditions = mPr_SET_ITEM_COND(Now_Private->inventory.item_conditions, b, cond_a);
+}
+
+static int pc3ds_hand_swap(int idx) {
+    if (Now_Private == NULL) return 0;
+    if (idx < 0 || idx >= PC3DS_INV_SLOTS) return 0;
+    /* Only ordinary items can be held; presents and quest items stay in the
+     * pocket (the real game does the same). */
+    if (mPr_GET_ITEM_COND(Now_Private->inventory.item_conditions, idx) != mPr_ITEM_COND_NORMAL) return 0;
+
+    mActor_name_t held = Now_Private->equipment;
+    Now_Private->equipment = Now_Private->inventory.pockets[idx];
+    Now_Private->inventory.pockets[idx] = held;
+    return 1;
+}
+
+void pc_3ds_inventory_hand_from_pocket(int idx) {
+    pc3ds_hand_swap(idx);
+}
+
+void pc_3ds_inventory_hand_to_pocket(int idx) {
+    pc3ds_hand_swap(idx);
+}
+
 static void pc3ds_fix_name(char* name) {
     int i;
     for (i = PC3DS_INV_NAME_LEN - 1; i > 0; i--) {
@@ -932,6 +971,36 @@ static void pc3ds_fix_name(char* name) {
             break;
         }
     }
+}
+
+static void pc3ds_fill_slot(Pc3dsInvSlot* s, mActor_name_t item, u32 cond) {
+    s->item = item;
+    s->cond = (unsigned char)(cond < PC3DS_INV_COND_QUEST ? cond : PC3DS_INV_COND_QUEST);
+
+    if (item == EMPTY_NO) {
+        s->cat = PC3DS_INV_CAT_NUM;
+        s->article = 0;
+        return;
+    }
+
+    switch (ITEM_NAME_GET_TYPE(item)) {
+        case NAME_TYPE_ITEM1: {
+            int c = ITEM_NAME_GET_CAT(item);
+            s->cat = (unsigned char)(c >= 0 && c < ITEM1_CAT_NUM ? c : PC3DS_INV_CAT_ETC);
+            break;
+        }
+        case NAME_TYPE_FTR0:
+        case NAME_TYPE_FTR1:
+            s->cat = PC3DS_INV_CAT_FURNITURE;
+            break;
+        default:
+            s->cat = PC3DS_INV_CAT_ETC;
+            break;
+    }
+
+    s->article = (unsigned char)(mIN_get_item_article(item) + 1);
+    mIN_copy_name_str((u8*)s->name, item);
+    pc3ds_fix_name(s->name);
 }
 
 void pc_3ds_inventory_update(Pc3dsInvState* st) {
@@ -956,38 +1025,11 @@ void pc_3ds_inventory_update(Pc3dsInvState* st) {
     pc3ds_fix_name(st->land_name);
 
     for (i = 0; i < PC3DS_INV_SLOTS; i++) {
-        mActor_name_t item = Now_Private->inventory.pockets[i];
-        u32 cond = mPr_GET_ITEM_COND(Now_Private->inventory.item_conditions, i);
-        Pc3dsInvSlot* s = &st->slots[i];
-
-        s->item = item;
-        s->cond = (unsigned char)(cond < PC3DS_INV_COND_QUEST ? cond : PC3DS_INV_COND_QUEST);
-
-        if (item == EMPTY_NO) {
-            s->cat = PC3DS_INV_CAT_NUM;
-            s->article = 0;
-            continue;
-        }
-
-        switch (ITEM_NAME_GET_TYPE(item)) {
-            case NAME_TYPE_ITEM1: {
-                int c = ITEM_NAME_GET_CAT(item);
-                s->cat = (unsigned char)(c >= 0 && c < ITEM1_CAT_NUM ? c : PC3DS_INV_CAT_ETC);
-                break;
-            }
-            case NAME_TYPE_FTR0:
-            case NAME_TYPE_FTR1:
-                s->cat = PC3DS_INV_CAT_FURNITURE;
-                break;
-            default:
-                s->cat = PC3DS_INV_CAT_ETC;
-                break;
-        }
-
-        s->article = (unsigned char)(mIN_get_item_article(item) + 1);
-        mIN_copy_name_str((u8*)s->name, item);
-        pc3ds_fix_name(s->name);
+        pc3ds_fill_slot(&st->slots[i], Now_Private->inventory.pockets[i],
+                        mPr_GET_ITEM_COND(Now_Private->inventory.item_conditions, i));
     }
+
+    pc3ds_fill_slot(&st->hand, Now_Private->equipment, mPr_ITEM_COND_NORMAL);
 
     /* Letters in the player's inventory. */
     for (i = 0; i < PC3DS_INV_MAIL_SLOTS; i++) {

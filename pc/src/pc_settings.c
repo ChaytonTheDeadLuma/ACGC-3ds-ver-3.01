@@ -355,8 +355,10 @@ static const int s_window_presets[5][2] = {
     {1280, 960},
 };
 
+#ifndef PC_PLATFORM_3DS
 /* FPS target enum -> actual Hz */
 static const int s_fps_target_hz[7] = {60, 50, 40, 30, 20, 0, 60}; /* 6=auto starts at 60 */
+#endif
 
 void pc_settings_apply(void) {
 #ifndef PC_PLATFORM_3DS
@@ -382,10 +384,17 @@ void pc_settings_apply(void) {
     apply_frame_limit_setting();
 #endif
 
-    /* Apply fps_target to the global used by the frame pacing system */
+    /* Apply fps_target to the global used by the frame pacing system.
+     * On 3DS the game's two VIWaitForRetrace vblank waits per frame already
+     * rate-limit presentation to the native cadence, so the pacing cap is
+     * disabled entirely — the game always runs at full speed. */
+#ifdef PC_PLATFORM_3DS
+    g_pc_fps_target = 0;
+#else
     int ti = g_pc_settings.fps_target;
     if (ti < 0 || ti > 6) ti = 0;
     g_pc_fps_target = s_fps_target_hz[ti];
+#endif
 
     pc_platform_update_window_size(); /* also updates g_pc_render_w/h */
 

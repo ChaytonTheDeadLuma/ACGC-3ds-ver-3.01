@@ -103,6 +103,12 @@ I highly recommend the following texture pack from the talented artists of Anima
 
 Save files are stored in `save/` using the standard GCI format, compatible with Dolphin emulator saves. Place a Dolphin GCI export in the save directory to import an existing save.
 
+## License
+
+The Nintendo 3DS port code is licensed under the **GNU GPL v2** (see
+[GPL-2.0.txt](GPL-2.0.txt)). The original ac-decomp code is CC0, and the PC
+port layer is MIT — see [LICENSE](LICENSE) for full details.
+
 ## Credits
 
 This project would not be possible without the work of the [ACreTeam](https://github.com/ACreTeam) decompilation team. Their complete C decompilation of Animal Crossing is the foundation this port is built on.

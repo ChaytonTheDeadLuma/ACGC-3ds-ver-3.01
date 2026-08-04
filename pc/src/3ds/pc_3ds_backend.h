@@ -31,6 +31,14 @@ int64_t  pc_plat_rtc_secs(void);  /* seconds since GC epoch (Jan 1 2000), or 0 o
 void*    pc_plat_linear_alloc(unsigned size);
 void     pc_plat_linear_free(void* p);
 unsigned pc_plat_linear_free_bytes(void);  /* free linear heap, bytes */
+unsigned pc_plat_heap_free_bytes(void);    /* free newlib malloc heap, bytes */
+
+/* --- Disc-image discovery (sdmc directory scan via the FS service) ---
+ * newlib opendir() cannot list sdmc:/ (libctru's sdmc devoptab has no directory
+ * hooks), so pc_disc.c's find_disc_image() never finds the disc on hardware.
+ * Scan the SD for *.iso/.gcm/.ciso with the raw FS service instead. Writes
+ * "sdmc:/.../file.iso" into out_path; returns 1 on success. */
+int pc_plat_find_disc_image(char* out_path, int out_sz);
 
 /* --- Graphics frame (citro3d) --- */
 void pc_plat_gfx_init(void);
@@ -42,6 +50,11 @@ void pc_plat_wait_vblank(void);    /* block until next vblank (60 Hz retrace) */
  * 1 = bottom (320x240). Applies from the next frame_begin onward. */
 void pc_plat_set_screen(int use_bottom);
 int  pc_plat_screen_is_bottom(void);
+/* Widescreen aspect-correction factor for the active screen:
+ * gc_aspect / screen_aspect = (640/480) / (screen_w/screen_h).  0.8 on the
+ * 5:3 top screen (400x240), 1.0 on the 4:3 bottom screen (320x240).  The GX
+ * backend multiplies the projection matrix x scale by this for hor+ FOV. */
+float pc_plat_aspect_factor(void);
 
 /* --- Audio (GC AI -> NDSP) --- drive production once per game frame. */
 void pc_audio_tick(void);

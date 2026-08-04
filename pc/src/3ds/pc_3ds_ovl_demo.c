@@ -15,7 +15,7 @@
 #include "pc_3ds_map.h"
 #include "pc_3ds_inventory.h"
 
-#define TAB_COUNT 5
+#define TAB_COUNT 2
 #define TAB_INV 0
 #define TAB_MAP (TAB_COUNT - 1)
 
@@ -27,11 +27,11 @@ static int s_frame = 0;
 static char s_info[96];
 
 static const char* const s_tabs[TAB_COUNT] = {
-    "Inventory", "Letters", "Fish", "Bugs", "Map"
+    "Inventory", "Map"
 };
 
 static const unsigned int s_tab_cols[TAB_COUNT] = {
-    0x66CC33FF, 0xFF6666FF, 0x66CCCCFF, 0xFFCC33FF, 0xFF9933FF
+    0x66CC33FF, 0xFF9933FF
 };
 
 /* Terrain -> tile colour (0xRRGGBBAA). */
@@ -270,8 +270,13 @@ static void draw_map(int W, int H) {
 
 /* ---- Inventory tab ---- */
 
-static int s_inv_sel = 0;      /* 0..14 pockets, 15..24 letters */
+static int s_inv_sel = 0;      /* 0..14 pockets, 15..24 letters, 25 hand */
+static int s_hold = -1;        /* pocket slot whose item the player is holding,
+                                * PC3DS_INV_SLOTS for the hand item, or -1 */
 static Pc3dsInvState s_inv;
+
+#define HAND_SEL (PC3DS_INV_SLOTS + PC3DS_INV_MAIL_SLOTS) /* selection idx of the hand */
+#define HAND_HOLD PC3DS_INV_SLOTS                          /* s_hold value while holding the hand item */
 
 static const char* const s_inv_cat_name[PC3DS_INV_CAT_NUM] = {
     "Letter", "Money", "Tool", "Fish", "Clothing", "Item", "Carpet",
@@ -297,6 +302,24 @@ static unsigned char s_slot_cond[PC3DS_INV_SLOTS];
 static unsigned int s_mail_tex[PC3DS_INV_MAIL_SLOTS];
 static unsigned char s_mail_icon[PC3DS_INV_MAIL_SLOTS];
 
+/* Cached icon texture for the hand slot. */
+static unsigned int s_hand_tex;
+static unsigned short s_hand_item;
+static unsigned char s_hand_cond;
+
+/* Pulsing slot outline (4 thin rects), used for the selection and held cursors. */
+static void draw_slot_outline(float x, float y, float w, float h, unsigned int rgb) {
+    int ph = s_frame % 20;
+    int alpha = 0x70 + (ph < 10 ? ph * 14 : (19 - ph) * 14);
+    unsigned int c;
+    if (alpha > 0xFF) alpha = 0xFF;
+    c = (unsigned int)((rgb & 0xFFFFFF00u) | (unsigned int)alpha);
+    pc_ovl_rect(x, y, w, 2, c);
+    pc_ovl_rect(x, y + h - 2, w, 2, c);
+    pc_ovl_rect(x, y, 2, h, c);
+    pc_ovl_rect(x + w - 2, y, 2, h, c);
+}
+
 static void draw_inventory(int W, int H) {
     const int SZ = 42, GAP = 5, ROWS = 3, COLS = 5;
     const int gw = COLS * SZ + (COLS - 1) * GAP;
@@ -308,6 +331,9 @@ static void draw_inventory(int W, int H) {
     const int mgh = MAIL_ROWS * MAIL_SZ + (MAIL_ROWS - 1) * MAIL_GAP;
     const int mgx = gx + gw + 9;
     const int mgy = 40;
+    const int HSZ = 28; /* hand slot size (matches the letter slots) */
+    const int hx = gx;
+    const int hy = gy + gh + 2;
     char b[64];
     float tw;
     int i, tx, ty;
@@ -326,17 +352,65 @@ static void draw_inventory(int W, int H) {
         return;
     }
 
-    /* Select via touch: pockets grid or letters grid. */
+    /* Interact via touch, like the real inventory:
+     *  - tap a filled pocket slot to pick it up
+     *  - tap a pocket slot (empty or filled) while holding to place/swap
+     *  - tap the same slot again, or tap the letters area, to put it back
+     * The letters grid keeps its simple select-only behaviour. */
     pc_ui_touch_pos(&tx, &ty);
-    if (pc_ui_touch_down()) {
+    if (pc_ui_touch_clicked()) {
+        int slot = -1;
+        int hand_hit = 0;
         if (tx >= gx && tx < gx + gw && ty >= gy && ty < gy + gh) {
             int c = (tx - gx) / (SZ + GAP);
             int r = (ty - gy) / (SZ + GAP);
-            if (c >= 0 && c < COLS && r >= 0 && r < ROWS) s_inv_sel = r * COLS + c;
+            if (c >= 0 && c < COLS && r >= 0 && r < ROWS) slot = r * COLS + c;
+        } else if (tx >= hx && tx < hx + HSZ && ty >= hy && ty < hy + HSZ) {
+            hand_hit = 1;
+        }
+
+        if (hand_hit) {
+            if (s_hold == HAND_HOLD) {
+                s_hold = -1; /* tap the hand again to put the item back */
+            } else if (s_hold >= 0) {
+                /* Move the held pocket item into the hand. */
+                pc_3ds_inventory_hand_from_pocket(s_hold);
+                s_inv_sel = HAND_SEL;
+                s_hold = -1;
+            } else if (s_inv.hand.cat != PC3DS_INV_CAT_NUM) {
+                s_hold = HAND_HOLD; /* pick up the item held in the hand */
+                s_inv_sel = HAND_SEL;
+            } else {
+                s_inv_sel = HAND_SEL;
+            }
+        } else if (slot >= 0) {
+            if (s_hold == HAND_HOLD) {
+                /* Drop the held hand item into this pocket slot. */
+                pc_3ds_inventory_hand_to_pocket(slot);
+                s_inv_sel = slot;
+                s_hold = -1;
+            } else if (s_hold < 0) {
+                /* Pick up the item in this slot (only if it's filled). */
+                if (s_inv.slots[slot].cat != PC3DS_INV_CAT_NUM) {
+                    s_hold = slot;
+                    s_inv_sel = slot;
+                } else {
+                    s_inv_sel = slot;
+                }
+            } else if (slot == s_hold) {
+                s_hold = -1; /* tap the same slot again to put it back */
+            } else {
+                pc_3ds_inventory_move(s_hold, slot);
+                s_inv_sel = slot;
+                s_hold = -1;
+            }
+        } else if (s_hold >= 0) {
+            s_hold = -1; /* tapped outside the pockets/hand: put the item back */
         } else if (tx >= mgx && tx < mgx + mgw && ty >= mgy && ty < mgy + mgh) {
             int c = (tx - mgx) / (MAIL_SZ + MAIL_GAP);
             int r = (ty - mgy) / (MAIL_SZ + MAIL_GAP);
-            if (c >= 0 && c < MAIL_COLS && r >= 0 && r < MAIL_ROWS) s_inv_sel = PC3DS_INV_SLOTS + r * MAIL_COLS + c;
+            if (c >= 0 && c < MAIL_COLS && r >= 0 && r < MAIL_ROWS)
+                s_inv_sel = PC3DS_INV_SLOTS + r * MAIL_COLS + c;
         }
     }
 
@@ -375,11 +449,62 @@ static void draw_inventory(int W, int H) {
             s_slot_cond[i] = (unsigned char)present;
         }
 
-        if (s_slot_tex[i]) {
+        if (s_slot_tex[i] && i != s_hold) {
             const float ISZ = 40.0f;
             pc_ovl_tex_rect(s_slot_tex[i], cx - ISZ * 0.5f, y + (SZ - ISZ) * 0.5f, ISZ, ISZ,
                             0, 0, 1, 1, 0xFFFFFFFF);
         }
+    }
+
+    /* Hand slot: the item held in the player's hand (saved with the player). */
+    {
+        const Pc3dsInvSlot* h = &s_inv.hand;
+        float x = (float)hx;
+        float y = (float)hy;
+        float cx = x + HSZ * 0.5f;
+
+        pc_ovl_rect(x, y, HSZ, HSZ, 0x6B4A2BFF);
+        pc_ovl_rect(x + 1, y + 1, HSZ - 2, HSZ - 2, 0xF0E4C8FF);
+        pc_ovl_text((float)(hx + HSZ + 4), (float)(hy + HSZ * 0.5f - 8), "hand", 0.8f, 0x5B3A1EFF);
+
+        if (h->cat == PC3DS_INV_CAT_NUM) {
+            if (s_hand_tex) {
+                pc_ovl_tex_release(s_hand_tex);
+                s_hand_tex = 0;
+            }
+            s_hand_item = 0;
+            s_hand_cond = 0;
+        } else {
+            int present = 0;
+            if (s_hand_item != h->item || s_hand_cond != present) {
+                unsigned char px[PC3DS_INV_ICON_W * PC3DS_INV_ICON_H * 4];
+                if (s_hand_tex) {
+                    pc_ovl_tex_release(s_hand_tex);
+                    s_hand_tex = 0;
+                }
+                if (pc_3ds_inventory_icon(h->item, present, px)) {
+                    s_hand_tex = pc_ovl_tex_register(px, PC3DS_INV_ICON_W, PC3DS_INV_ICON_H);
+                }
+                s_hand_item = h->item;
+                s_hand_cond = (unsigned char)present;
+            }
+            if (s_hand_tex && s_hold != HAND_HOLD) {
+                const float ISZ = 26.0f;
+                pc_ovl_tex_rect(s_hand_tex, cx - ISZ * 0.5f, y + (HSZ - ISZ) * 0.5f, ISZ, ISZ,
+                                0, 0, 1, 1, 0xFFFFFFFF);
+            }
+        }
+    }
+
+    /* Held item follows the stylus (semi-transparent). */
+    if (s_hold >= 0 && s_hold < PC3DS_INV_SLOTS && s_slot_tex[s_hold]) {
+        const float ISZ = 40.0f;
+        pc_ovl_tex_rect(s_slot_tex[s_hold], (float)tx - ISZ * 0.5f, (float)ty - ISZ * 0.5f, ISZ, ISZ,
+                        0, 0, 1, 1, 0xCCFFFFFF);
+    } else if (s_hold == HAND_HOLD && s_hand_tex) {
+        const float ISZ = 26.0f;
+        pc_ovl_tex_rect(s_hand_tex, (float)tx - ISZ * 0.5f, (float)ty - ISZ * 0.5f, ISZ, ISZ,
+                        0, 0, 1, 1, 0xCCFFFFFF);
     }
 
     /* Letter grid (2x5, right side). */
@@ -421,36 +546,53 @@ static void draw_inventory(int W, int H) {
         }
     }
 
-    /* Selected slot: pulsing white outline. */
+    /* Selected / held slot: pulsing outline (white = selected, gold = held). */
+    if (s_hold >= 0 && s_hold < PC3DS_INV_SLOTS) {
+        float x = (float)(gx + (s_hold % COLS) * (SZ + GAP));
+        float y = (float)(gy + (s_hold / COLS) * (SZ + GAP));
+        draw_slot_outline(x, y, (float)SZ, (float)SZ, 0xFFD70000);
+    } else if (s_hold == HAND_HOLD) {
+        draw_slot_outline((float)hx, (float)hy, (float)HSZ, (float)HSZ, 0xFFD70000);
+    }
     if (s_inv_sel < PC3DS_INV_SLOTS) {
         float x = (float)(gx + (s_inv_sel % COLS) * (SZ + GAP));
         float y = (float)(gy + (s_inv_sel / COLS) * (SZ + GAP));
-        int ph = s_frame % 20;
-        int alpha = 0x70 + (ph < 10 ? ph * 14 : (19 - ph) * 14);
-        unsigned int c;
-        if (alpha > 0xFF) alpha = 0xFF;
-        c = (unsigned int)(0xFFFFFF00 | alpha);
-        pc_ovl_rect(x, y, SZ, 2, c);
-        pc_ovl_rect(x, y + SZ - 2, SZ, 2, c);
-        pc_ovl_rect(x, y, 2, SZ, c);
-        pc_ovl_rect(x + SZ - 2, y, 2, SZ, c);
+        draw_slot_outline(x, y, (float)SZ, (float)SZ, 0xFFFFFF00);
+    } else if (s_inv_sel == HAND_SEL) {
+        draw_slot_outline((float)hx, (float)hy, (float)HSZ, (float)HSZ, 0xFFFFFF00);
     } else {
         int mi = s_inv_sel - PC3DS_INV_SLOTS;
         float x = (float)(mgx + (mi % MAIL_COLS) * (MAIL_SZ + MAIL_GAP));
         float y = (float)(mgy + (mi / MAIL_COLS) * (MAIL_SZ + MAIL_GAP));
-        int ph = s_frame % 20;
-        int alpha = 0x70 + (ph < 10 ? ph * 14 : (19 - ph) * 14);
-        unsigned int c;
-        if (alpha > 0xFF) alpha = 0xFF;
-        c = (unsigned int)(0xFFFFFF00 | alpha);
-        pc_ovl_rect(x, y, MAIL_SZ, 2, c);
-        pc_ovl_rect(x, y + MAIL_SZ - 2, MAIL_SZ, 2, c);
-        pc_ovl_rect(x, y, 2, MAIL_SZ, c);
-        pc_ovl_rect(x + MAIL_SZ - 2, y, 2, MAIL_SZ, c);
+        draw_slot_outline(x, y, (float)MAIL_SZ, (float)MAIL_SZ, 0xFFFFFF00);
     }
 
     /* Info strip: article + name + category of the selected slot. */
-    if (s_inv_sel < PC3DS_INV_SLOTS) {
+    if (s_hold == HAND_HOLD) {
+        const Pc3dsInvSlot* h = &s_inv.hand;
+        const char* art = h->article < 5 ? s_inv_article[h->article] : "";
+        snprintf(b, sizeof(b), "Holding %s%s - tap a pocket slot", art, h->name);
+    } else if (s_hold >= 0) {
+        const Pc3dsInvSlot* s = &s_inv.slots[s_hold];
+        const char* art = s->article < 5 ? s_inv_article[s->article] : "";
+        if (s->cond == PC3DS_INV_COND_PRESENT) {
+            snprintf(b, sizeof(b), "Holding %s%s (Present) - tap a slot", art, s->name);
+        } else if (s->cond == PC3DS_INV_COND_QUEST) {
+            snprintf(b, sizeof(b), "Holding %s%s (quest) - tap a slot", art, s->name);
+        } else {
+            snprintf(b, sizeof(b), "Holding %s%s - tap a slot to move", art, s->name);
+        }
+    } else if (s_inv_sel == HAND_SEL) {
+        const Pc3dsInvSlot* h = &s_inv.hand;
+        const char* art = h->article < 5 ? s_inv_article[h->article] : "";
+        if (h->cat == PC3DS_INV_CAT_NUM) {
+            snprintf(b, sizeof(b), "Hand - empty");
+        } else if (h->cond == PC3DS_INV_COND_PRESENT) {
+            snprintf(b, sizeof(b), "%s%s (Present) - saved with you", art, h->name);
+        } else {
+            snprintf(b, sizeof(b), "%s%s - held in hand (saved)", art, h->name);
+        }
+    } else if (s_inv_sel < PC3DS_INV_SLOTS) {
         const Pc3dsInvSlot* s = &s_inv.slots[s_inv_sel];
         const char* art = s->article < 5 ? s_inv_article[s->article] : "";
         if (s->cat == PC3DS_INV_CAT_NUM) {
@@ -480,16 +622,6 @@ static void draw_inventory(int W, int H) {
     pc_ovl_text(8, (float)H - 17, b, 1.0f, 0xFFFFFFFF);
 }
 
-static void draw_placeholder(int W, int H) {
-    char buf[48];
-    float tw;
-    snprintf(buf, sizeof(buf), "%s - not implemented yet", s_tabs[s_tab]);
-    pc_ovl_text_size(buf, 1.0f, &tw, NULL);
-    pc_ovl_text(((float)W - tw) * 0.5f, 60.0f, buf, 1.0f, 0x5B3A1EFF);
-    pc_ovl_text_size("select the Map tab", 1.0f, &tw, NULL);
-    pc_ovl_text(((float)W - tw) * 0.5f, 72.0f, "select the Map tab", 1.0f, 0x888888FF);
-}
-
 static void ovl_demo_draw(void) {
     int W, H;
     int t;
@@ -506,10 +638,8 @@ static void ovl_demo_draw(void) {
 
     if (s_tab == TAB_MAP) {
         draw_map(W, H);
-    } else if (s_tab == TAB_INV) {
-        draw_inventory(W, H);
     } else {
-        draw_placeholder(W, H);
+        draw_inventory(W, H);
     }
 }
 

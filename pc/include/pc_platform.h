@@ -41,7 +41,16 @@
 #define PC_SCREEN_HEIGHT  PC_GC_HEIGHT
 #define PC_WINDOW_TITLE   "Animal Crossing"
 
+#ifdef PC_PLATFORM_3DS
+/* The 3DS allocates this arena from the malloc heap (see pc_os.c). Most DOL/REL
+ * data is baked into the .3dsx image, so reserving the full GameCube 24 MiB here
+ * would duplicate it and, combined with the 16 MiB ARAM buffer, overflow the
+ * Old-3DS ~60 MiB budget. 8 MiB matches the RobinVRL port and leaves more of the
+ * scarce malloc heap for the JKR heaps on the Old 3DS. */
+#define PC_MAIN_MEMORY_SIZE   (8 * 1024 * 1024)
+#else
 #define PC_MAIN_MEMORY_SIZE   (24 * 1024 * 1024)
+#endif
 #define PC_ARAM_SIZE          (16 * 1024 * 1024)
 #define PC_FIFO_SIZE          (256 * 1024)
 

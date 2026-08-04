@@ -76,12 +76,31 @@ typedef struct {
     char player_name[9];   /* player name, NUL-terminated */
     char land_name[9];     /* town name, NUL-terminated */
     Pc3dsInvSlot slots[PC3DS_INV_SLOTS];
+    Pc3dsInvSlot hand;     /* item held in the player's hand (saved) */
     Pc3dsMailSlot mail[PC3DS_INV_MAIL_SLOTS];
 } Pc3dsInvState;
 
 /* Refill 'st' from the current player. Safe to call every frame. If there is
  * no playable character yet, 'st->ready' is 0. */
 void pc_3ds_inventory_update(Pc3dsInvState* st);
+
+/* Swap the items (and their item conditions) between pocket slots 'a' and 'b'.
+ * No-op when there is no playable character, for out-of-range slots, or when
+ * a == b. Mirrors the in-game "move item in pockets" action: an empty slot is
+ * a valid destination, so this both relocates and swaps items. */
+void pc_3ds_inventory_move(int a, int b);
+
+/* Move the item in pocket slot 'idx' to the player's hand, bringing whatever
+ * was held back into that pocket slot. No-op when there is no playable
+ * character, for out-of-range slots, or when 'idx' holds a present or quest
+ * item (only ordinary items can be held, matching the real game). */
+void pc_3ds_inventory_hand_from_pocket(int idx);
+
+/* Move the item held in the player's hand into pocket slot 'idx', bringing
+ * whatever was in that slot into the hand. No-op when there is no playable
+ * character, for out-of-range slots, or when 'idx' holds a present or quest
+ * item. */
+void pc_3ds_inventory_hand_to_pocket(int idx);
 
 #define PC3DS_INV_ICON_W 32
 #define PC3DS_INV_ICON_H 32

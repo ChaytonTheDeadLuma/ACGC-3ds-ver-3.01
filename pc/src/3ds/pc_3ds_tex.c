@@ -382,6 +382,18 @@ void GXLoadTexObj(void* obj, u32 id) {
     else
         build_palette(NULL, 0, 0, pal, 1);
 
+#ifdef TARGET_PC
+    if (tlut_name >= 0 && tlut_name < 16 && s_tlut[tlut_name].data) {
+        const u16* pw = (const u16*)s_tlut[tlut_name].data;
+        int nn = s_tlut[tlut_name].n_entries; if (nn > 8) nn = 8;
+        pc_plat_diag("TLUT raw name=%d fmt=%d n=%d be=%d v0=%04x v1=%04x v2=%04x v3=%04x p0=%02x%02x%02x%02x p1=%02x%02x%02x%02x\n",
+                     tlut_name, s_tlut[tlut_name].format, s_tlut[tlut_name].n_entries, s_tlut[tlut_name].is_be,
+                     nn > 0 ? pw[0] : 0, nn > 1 ? pw[1] : 0, nn > 2 ? pw[2] : 0, nn > 3 ? pw[3] : 0,
+                     pal[0][0], pal[0][1], pal[0][2], pal[0][3],
+                     pal[1][0], pal[1][1], pal[1][2], pal[1][3]);
+    }
+#endif
+
     switch (fmt) {
         case GX_TF_I4:     decode_I4(img, rgba, w, h); break;
         case GX_TF_I8:     decode_I8(img, rgba, w, h); break;

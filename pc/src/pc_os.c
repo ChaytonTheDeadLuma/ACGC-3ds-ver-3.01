@@ -264,18 +264,21 @@ void OSInit(void) {
 #ifdef PC_PLATFORM_3DS
             /* 3DS/newlib has no fixed-address mapping; the heap lives high enough
              * that seg2k0 range-checks against pc_arena_base/end still work.
-             * (24 MB is comfortable on New 3DS, tight on Old 3DS — see PORTING.md.) */
-            printf("[3DS] arena: requesting %u MB (linear free %u KiB)...\n",
+             * Allocated from the malloc heap (not linear): pc_3ds_main.c caps
+             * __ctru_linear_heap_size at 12 MiB so the GPU linear heap is separate
+             * and the arena + ARAM + JKR heaps draw from the full remaining heap
+             * (fits the Old-3DS ~60 MiB budget). */
+            printf("[3DS] arena: requesting %u MB (heap free %u KiB, linear free %u KiB)...\n",
                    (unsigned)(PC_MAIN_MEMORY_SIZE / (1024 * 1024)),
+                   (unsigned)(pc_plat_heap_free_bytes() / 1024),
                    pc_plat_linear_free_bytes() / 1024);
-            /* Use the linear heap: it is contiguous and fully mapped. The app
-             * heap (malloc) under Homebrew Launcher can be < 24 MB yet still
-             * hand back a pointer, so a 24 MB memset walks off into unmapped
-             * pages and faults. linearAlloc gives real backing memory. */
-            arena_memory = (u8*)pc_plat_linear_alloc(PC_MAIN_MEMORY_SIZE);
+            /* malloc backs the arena fully once __ctru_linear_heap_size is capped,
+             * so the old "malloc hands back a short pointer" fault (24 MB arena vs
+             * a ~24 MB default malloc heap) can no longer happen. */
+            arena_memory = (u8*)malloc(PC_MAIN_MEMORY_SIZE);
             if (!arena_memory) {
-                printf("[3DS] linearAlloc failed; trying heap malloc...\n");
-                arena_memory = (u8*)malloc(PC_MAIN_MEMORY_SIZE);
+                printf("[3DS] malloc failed; trying linearAlloc...\n");
+                arena_memory = (u8*)pc_plat_linear_alloc(PC_MAIN_MEMORY_SIZE);
             }
             printf("[3DS] arena_memory = %p\n", (void*)arena_memory);
 #else

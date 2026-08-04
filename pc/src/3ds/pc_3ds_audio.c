@@ -145,7 +145,9 @@ void pc_audio_tick(void) {
         }
     }
 
-    /* diagnostics: dump audio pipeline state to SD ~once a second */
+    /* diagnostics: dump audio pipeline state to SD ~once a second.
+     * Gated on PC_3DS_NO_DEBUG_TEXT so release builds never touch sdmc. */
+#ifndef PC_3DS_NO_DEBUG_TEXT
     if ((calls % 60) == 0) {
         FILE* f = fopen("sdmc:/audio.txt", "w");
         if (f) {
@@ -161,4 +163,5 @@ void pc_audio_tick(void) {
             fclose(f);
         }
     }
+#endif
 }

@@ -10,11 +10,28 @@
 #include "pc_3ds_backend.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdarg.h>
+#include <malloc.h>
+
+extern char* fake_heap_start;
+extern char* fake_heap_end;
 
 /* libctru's default main-thread stack is ~32 KB — far too small for AC's boot
  * (JSystem + emu64 + deep init chains overflow it, faulting in fopen's prologue
  * on an unmapped stack). Give it a generous 1 MB. */
 unsigned int __stacksize__ = 1 * 1024 * 1024;
+
+/* Cap the GPU linear heap at 8 MiB instead of letting libctru default to a
+ * 50/50 split of all remaining RAM. Linear memory is only used for GPU-visible
+ * buffers (vertex ring, texture cache, audio wave mem) — currently ~2.9 MiB — so
+ * 8 MiB is ample and leaves the entire rest of the budget to the normal malloc
+ * heap, which is what the game's MEM1 arena, ARAM emulation, and JKR heaps draw
+ * from. This is what lets the port fit the Old-3DS ~60 MiB budget instead of
+ * overflowing (REL Yaz0 decode peaks at 29.6 MiB against a 29.1 MiB heap; the
+ * extra 4 MiB covers it). Deliberately do NOT set __ctru_heap_size: leaving it
+ * 0 makes libctru size the malloc heap to `remaining - 8`, maximizing what the
+ * game can allocate. */
+u32 __ctru_linear_heap_size = 8 * 1024 * 1024;
 
 /* --- Panic visibility -----------------------------------------------------
  * The game's svcBreak(PANIC) comes from abort()/assert(), whose messages
@@ -49,6 +66,18 @@ void abort(void) {
     svcBreak(USERBREAK_PANIC);
     for (;;) {}
 }
+
+/* --- Boot diagnostics -----------------------------------------------------
+ * Append boot-flow progress to sdmc:/ac_boot.txt so a real 3DS run is
+ * host-readable without the screen. Wrap main()'s steps with BOOTLOG(). */
+static void boot_log(const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    FILE* f = fopen("sdmc:/ac_boot.txt", "a");
+    if (f) { vfprintf(f, fmt, ap); fflush(f); fclose(f); }
+    va_end(ap);
+}
+#define BOOTLOG(...) boot_log(__VA_ARGS__)
 
 /* --- ARM11 fault handler -------------------------------------------------
  * Catch CPU exceptions (data/prefetch abort, undefined instr, VFP) and dump
@@ -86,7 +115,8 @@ extern int  boot_main(int argc, const char** argv);
 /* --- Runtime init provided by the folded-in pc_*.c --- */
 extern void OSInit(void);
 extern int  pc_disc_init(void);
-extern void pc_assets_init(void);
+extern int  pc_assets_init(void);
+extern int  pc_disc_is_open(void);
 
 /* --- Platform globals/hooks normally in pc_main.c (excluded on 3DS) --- */
 int g_pc_running = 1;
@@ -111,6 +141,17 @@ void pc_platform_swap_buffers(void) {
 static int s_use_bottom_screen = 0;
 
 int pc_platform_poll_events(void) {
+    /* Service the libctru APT applet (sleep, HOME, power). aptMainLoop() must
+     * be pumped every frame: it runs aptHandleSleep(), which is what replies
+     * to the system's sleep-notification-complete request and blocks until the
+     * lid opens again. Without it the console never finishes entering sleep, so
+     * closing the lid leaves it stuck "in sleep" and it can't be woken until
+     * power-off. It also lets the game pause during sleep and resume on open. */
+    if (!aptMainLoop()) {
+        g_pc_running = 0;
+        return 0;
+    }
+
     hidScanInput();
     g_hid_keys_held = hidKeysHeld();
 
@@ -138,6 +179,28 @@ int pc_platform_poll_events(void) {
 int main(int argc, char** argv) {
     (void)argc; (void)argv;
 
+    /* Capture every fprintf(stderr,...) from the folded-in pc_*.c (e.g. "[PC]
+     * ASSET MISSING", "[PC] No ROM data found") to a host-readable file, since
+     * newlib stderr has no visible sink on 3DS. */
+    FILE* ferr = freopen("sdmc:/ac_stderr.txt", "w", stderr);
+    (void)ferr;
+
+    FILE* b = fopen("sdmc:/ac_boot.txt", "w");
+    if (b) { fputs("=== AC 3DS boot ===\n", b); fclose(b); }
+    {
+        struct mallinfo mi = mallinfo();
+        BOOTLOG("linear free: %lu KiB (cfg %lu MiB)\n",
+                (unsigned long)(linearSpaceFree() / 1024),
+                (unsigned long)(__ctru_linear_heap_size / (1024 * 1024)));
+        BOOTLOG("heap bounds: %p..%p (%lu MiB)\n",
+                fake_heap_start, fake_heap_end,
+                (unsigned long)((fake_heap_end - fake_heap_start) / (1024 * 1024)));
+        BOOTLOG("mallinfo: arena=%lu KiB used=%lu KiB free=%lu KiB\n",
+                (unsigned long)(mi.arena / 1024),
+                (unsigned long)(mi.uordblks / 1024),
+                (unsigned long)(mi.fordblks / 1024));
+    }
+
     /* New 3DS: run at 804 MHz + enable the L2 cache (no-op on Old 3DS).
      * Without this the New 3DS runs at the Old 3DS 268 MHz clock (~3x slower). */
     osSetSpeedupEnable(true);
@@ -158,11 +221,21 @@ int main(int argc, char** argv) {
     printf("OSInit (arena)...\n");
 #endif
     OSInit();
+    BOOTLOG("after OSInit: heap free %lu KiB\n",
+            (unsigned long)(pc_plat_heap_free_bytes() / 1024));
+    {
+        struct mallinfo mi = mallinfo();
+        BOOTLOG("after OSInit mallinfo: arena=%lu KiB used=%lu KiB free=%lu KiB\n",
+                (unsigned long)(mi.arena / 1024),
+                (unsigned long)(mi.uordblks / 1024),
+                (unsigned long)(mi.fordblks / 1024));
+    }
     #ifndef PC_3DS_NO_DEBUG_TEXT
     printf("  linear free: %lu KiB\n", (unsigned long)(linearSpaceFree() / 1024));
     printf("pc_disc_init...\n");
 #endif
     int disc = pc_disc_init();
+    BOOTLOG("disc_init -> %d (is_open=%d)\n", disc, pc_disc_is_open());
 #ifndef PC_3DS_NO_DEBUG_TEXT
     printf("  disc -> %d\n", disc);
     printf("pc_settings_load...\n");
@@ -172,15 +245,19 @@ int main(int argc, char** argv) {
 #ifndef PC_3DS_NO_DEBUG_TEXT
     printf("pc_assets_init...\n");
 #endif
-    pc_assets_init();
+    int assets_ok = pc_assets_init();
+    BOOTLOG("assets_init -> %d (heap free %lu KiB)\n",
+            assets_ok, (unsigned long)(pc_plat_heap_free_bytes() / 1024));
 #ifndef PC_3DS_NO_DEBUG_TEXT
     printf("ac_entry...\n");
 #endif
     ac_entry();
+    BOOTLOG("ac_entry returned\n");
 #ifndef PC_3DS_NO_DEBUG_TEXT
     printf("boot_main (game init + loop)...\n");
 #endif
     boot_main(0, NULL);
+    BOOTLOG("boot_main returned\n");
 
     #ifndef PC_3DS_NO_DEBUG_TEXT
     printf("\nboot_main returned. Press START.\n");

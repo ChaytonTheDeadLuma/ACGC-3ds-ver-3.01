@@ -165,6 +165,7 @@ static void tev_dump(void) {
     }
     for (int i = 0; i < nseen; i++) if (seen[i] == h) return;
     if (nseen < 256) seen[nseen++] = h;
+#ifndef PC_3DS_NO_DEBUG_TEXT
     FILE* f = fopen("sdmc:/tev.txt", "a");
     if (!f) return;
     fprintf(f, "n=%d", n);
@@ -175,6 +176,7 @@ static void tev_dump(void) {
                 s_d_cop[st], s_d_bias[st], s_d_scale[st], s_d_map[st], s_d_chan[st]);
     fputc('\n', f);
     fclose(f);
+#endif
 }
 
 
@@ -201,6 +203,23 @@ static const float POST[16] = {
  * is the top of the framebuffer).  Inverse of the full-screen mapping
  * nx = gx/320 - 1, ny = 1 - gy/240. */
 static void vp_build(float out[16], int x, int y, int w, int h) {
+#ifdef PC_ENHANCEMENTS
+    /* UI (pillarbox) mode: remap sub-viewports into the 4:3 content area the
+     * ortho projection factor centres on the wide screen.  Matches the
+     * adj_left/adj_wd adjustment in pc_gx.c's GXSetViewport (offset 64,
+     * scale 0.8 on the top screen).  Full-screen viewports stay untouched. */
+    if (g_pc_widescreen_stretch == 2) {
+        float af = pc_plat_aspect_factor();
+        if (af < 1.0f) {
+            int is_full = (x < 1 && y < 1 && w > 639 && h > 479);
+            if (!is_full) {
+                float off = (1.0f - af) * 0.5f * 640.0f;
+                x = (int)(off + (float)x * af);
+                w = (int)((float)w * af);
+            }
+        }
+    }
+#endif
     float fx = (float)x, fy = (float)y, fw = (float)w, fh = (float)h;
     out[0]  = fw / 640.0f;            out[1] = 0.0f; out[2] = 0.0f;
     out[3]  = fx / 320.0f - 1.0f + fw / 640.0f;
@@ -562,10 +581,13 @@ static void gx_flush(void) {
         if (s_aabb_max[0] < 1.5f && s_aabb_min[0] > -1.5f &&
             s_aabb_max[1] < 1.5f && s_aabb_min[1] > -1.5f &&
             s_aabb_max[2] < 1.5f && s_aabb_min[2] > -1.5f) {
-            pc_plat_diag("BATCH prim=%d n=%d cls=%d mtx=%d aabb=[%.3f,%.3f]x[%.3f,%.3f]x[%.3f,%.3f] at=en%d/f=%d/r=%d bl=%d pv00=%.3f pv05=%.3f\n",
+            pc_plat_diag("BATCH prim=%d n=%d cls=%d mtx=%d aabb=[%.3f,%.3f]x[%.3f,%.3f]x[%.3f,%.3f] at=en%d/f=%d/r=%d bl=%d z=en%d/f=%d/wr=%d uv=%.3f,%.3f..%.3f,%.3f pos=%.3f,%.3f pv00=%.3f pv05=%.3f\n",
                          s_prim, n, batch_cls, s_cur_mtx,
                          s_aabb_min[0], s_aabb_max[0], s_aabb_min[1], s_aabb_max[1], s_aabb_min[2], s_aabb_max[2],
                          s_at_enable, s_at_func, s_at_ref, s_bl_type,
+                         s_z_enable, s_z_func, s_z_write,
+                         s_cap[0].uv[0], s_cap[0].uv[1],
+                         s_cap[0].pos[0], s_cap[0].pos[1],
                          s_pv_cache[0], s_pv_cache[5]);
         }
         if (batch_cls == 0) {
@@ -818,6 +840,20 @@ void GXSetProjection(const void* mtx, u32 type) {
     } else { /* GX_ORTHOGRAPHIC */
         s_proj[12] = 0.0f; s_proj[13] = 0.0f; s_proj[14] = 0.0f;  s_proj[15] = 1.0f;
     }
+#ifdef PC_ENHANCEMENTS
+    /* Widescreen: 0=hor+ (both), 1=stretch (none), 2=UI (ortho only).
+     * Mirrors pc_gx.c on desktop; m_play.c toggles the mode with the
+     * PC_NOOP_WIDESCREEN_* markers emu64 reads while building display lists.
+     * hor+ scales the projection's x axis down so a wider horizontal FOV
+     * fills the 5:3 top screen undistorted (the 3DS window mapping already
+     * stretches NDC x [-1,1] across the full 400 px). */
+    if (g_pc_widescreen_stretch == 0 ||
+        (g_pc_widescreen_stretch == 2 && type == GX_ORTHOGRAPHIC)) {
+        float af = pc_plat_aspect_factor();
+        if (af < 0.999f || af > 1.001f)
+            s_proj[0] *= af;
+    }
+#endif
     s_mtx_dirty = 1;
 }
 
@@ -1347,6 +1383,12 @@ void GXSetCopyClear(GXColor clear_clr, u32 clear_z) {
  * false and we just pump input — the game's redundant VIWaitForRetrace calls
  * then don't strobe a blank cleared frame. */
 void VIWaitForRetrace(void) {
+    /* Widescreen mode is set by the PC_NOOP_WIDESCREEN_* markers while emu64
+     * processes this frame's display lists; reset to hor+ (the default) so
+     * gameplay never inherits the previous frame's stretch/pillarbox mode.
+     * Equivalent to pc_gx_begin_frame's reset on desktop. */
+    g_pc_widescreen_stretch = 0;
+
     /* Frameskip fast path: logic-only ticks need NO drawing, NO VBlank wait.
      * Discard any immediate-mode geometry batched during game_main so the next
      * visual tick starts with a clean buffer.  If a frame was spuriously opened

@@ -1,11 +1,8 @@
 #!/bin/bash
-# 3ds/gdb.sh - attach arm-none-eabi-gdb to Azahar's GDB stub for the 3DS build.
+# 3ds/gdb.sh - attach arm-none-eabi-gdb to the 3DS GDB stub (Luma3DS Rosalina).
 #
-# Prereqs (one-time):
-#   - Azahar: Emulation > Configure > Debug > enable "Use GDB Stub", port 24689
-#     (or use_gdbstub=true in ~/.config/azahar-emu/qt-config.ini)
-#   - Launch AnimalCrossing.3dsx in Azahar; with the stub on it halts and waits
-#     for this connection before running any code.
+# On the 3DS (one-time): launch the game, open the Rosalina menu (L+Down+Select),
+# go to "Debugger" and set the ARM11 stub to ON. It then listens on TCP port 15454.
 #
 # Usage:
 #   ./3ds/gdb.sh            # interactive: connect, then drive gdb yourself
@@ -15,7 +12,7 @@ source /etc/profile.d/devkit-env.sh 2>/dev/null || true
 GDB="$DEVKITARM/bin/arm-none-eabi-gdb"
 ELF="$(cd "$(dirname "$0")/.." && pwd)/pc/build3ds/bin/AnimalCrossing.elf"
 PORT=4003
-IP=192.168.178.194
+IP=192.168.178.40
 [ -f "$ELF" ] || { echo "ELF not found: $ELF (build first)"; exit 1; }
 
 if [ "$1" = "bt" ]; then
