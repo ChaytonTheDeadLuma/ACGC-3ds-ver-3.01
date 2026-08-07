@@ -2,24 +2,14 @@
 
 A PC port of Animal Crossing (GameCube) with a work-in-progress Nintendo 3DS port.
 
-## Quick Start
+## How to use it?
+- Have a modded 3ds
+- Grab the newest release
+- Put the .3dsx file into the 3ds folder of your sdcard ( You can also put it into a subfolder if you want)
+- Create a rom folder next to it
+- Put your Animal Crossing rom file into that folder. It needs to be the US version and cant be a rvz file currently!
 
-### PC (Windows/Linux)
-
-**Windows (MSYS2):**
-```
-pacman -S mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-SDL2
-./build_make.sh
-```
-Place your Animal Crossing disc image (`GAFE01_00.ciso`, `.iso`, or `.gcm`) in `pc/build32/bin/rom/`, then run `pc/build32/bin/AnimalCrossing.exe`.
-
-**Linux:**
-```
-sudo apt install gcc-multilib g++-multilib cmake libsdl2-dev:i386 ninja-build
-./build_ninja.sh
-```
-Place a disc image in `pc/build32/bin/rom/` and run `./pc/build32/bin/AnimalCrossing`.
-
+## Compiling 
 ### Nintendo 3DS (Windows/Linux)
 
 **Prerequisites:**
@@ -27,14 +17,16 @@ Place a disc image in `pc/build32/bin/rom/` and run `./pc/build32/bin/AnimalCros
 - Install the 3DS development packages: `dkp-pacman -S 3ds-dev`
 - Install ninja: `dkp-pacman -S ninja` (or from https://ninja-build.org/)
 
+Side information: Dont use the normal build_3ds.sh/bat for building, its just for development and finding out how to improve performant. If you want to use that then you will have to patch out a lot!!!
+
 **Windows (devkitPro MSYS2 or Command Prompt):**
 ```
-build_3ds.bat
+build_release_3ds.bat
 ```
 
 **Linux (or devkitPro MSYS2):**
 ```
-./build_3ds.sh
+./build_release_3ds.sh
 ```
 
 Output: `pc/build3ds/bin/AnimalCrossing.3dsx` — runs in Azahar emulator or on real hardware via Homebrew Launcher.
