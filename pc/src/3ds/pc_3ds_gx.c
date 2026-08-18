@@ -581,7 +581,7 @@ static void gx_flush(void) {
         if (s_aabb_max[0] < 1.5f && s_aabb_min[0] > -1.5f &&
             s_aabb_max[1] < 1.5f && s_aabb_min[1] > -1.5f &&
             s_aabb_max[2] < 1.5f && s_aabb_min[2] > -1.5f) {
-            pc_plat_diag("BATCH prim=%d n=%d cls=%d mtx=%d aabb=[%.3f,%.3f]x[%.3f,%.3f]x[%.3f,%.3f] at=en%d/f=%d/r=%d bl=%d z=en%d/f=%d/wr=%d uv=%.3f,%.3f..%.3f,%.3f pos=%.3f,%.3f pv00=%.3f pv05=%.3f\n",
+            pc_plat_diag("BATCH prim=%d n=%d cls=%d mtx=%d aabb=[%.3f,%.3f]x[%.3f,%.3f]x[%.3f,%.3f] at=en%d/f=%d/r=%d bl=%d z=en%d/f=%d/wr=%d uv=%.3f,%.3f pos=%.3f,%.3f pv00=%.3f pv05=%.3f\n",
                          s_prim, n, batch_cls, s_cur_mtx,
                          s_aabb_min[0], s_aabb_max[0], s_aabb_min[1], s_aabb_max[1], s_aabb_min[2], s_aabb_max[2],
                          s_at_enable, s_at_func, s_at_ref, s_bl_type,

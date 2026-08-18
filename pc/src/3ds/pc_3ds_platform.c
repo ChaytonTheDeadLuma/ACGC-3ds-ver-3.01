@@ -7,9 +7,11 @@
 #include <strings.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <math.h>
 #include <malloc.h>          /* mallinfo() for pc_plat_heap_free_bytes */
 #include "pc_3ds_backend.h"
 #include "pc_3ds_overlay.h"
+#include "pc_3ds_submenu.h"
 #include "vshader_shbin.h"   /* generated: vshader_shbin[] + vshader_shbin_size */
 
 #define AC_LOG_PATH "sdmc:/ac_debug_log.txt"
@@ -141,6 +143,93 @@ int pc_plat_find_disc_image(char* out_path, int out_sz) {
     return 0;
 }
 
+/* --- NES ROM discovery (sdmc scan via the FS service) ---
+ * newlib opendir() can't list sdmc:/ (see pc_3ds_backend.h), so the Famicom
+ * module's nes_roms/ folder scan goes through the raw FS service instead.
+ * Returns a heap array of strdup'd *.nes filenames (no directory prefix). */
+static int nes_rom_is_nes(const char* name) {
+    size_t len = strlen(name);
+    return len >= 5 && strcasecmp(name + len - 4, ".nes") == 0;
+}
+
+int pc_plat_nes_rom_scan(char*** out_names) {
+    static const char* kDirs[] = {
+        "/nes_roms", "/3ds/nes_roms", "/3ds/acgc/nes_roms", "/rom/nes_roms", NULL
+    };
+    char** names = NULL;
+    int count = 0, cap = 0;
+    FS_Archive sdmc = 0;
+    int d;
+
+    *out_names = NULL;
+    if (R_FAILED(FSUSER_OpenArchive(&sdmc, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, ""))))
+        return 0;
+
+    for (d = 0; kDirs[d]; d++) {
+        Handle dir = 0;
+        u16 path16[128];
+        int i;
+
+        for (i = 0; kDirs[d][i] && i < 127; i++)
+            path16[i] = (u16)(unsigned char)kDirs[d][i];
+        path16[i] = 0;
+
+        if (R_FAILED(FSUSER_OpenDirectory(&dir, sdmc, fsMakePath(PATH_UTF16, path16))))
+            continue;
+
+        for (;;) {
+            u32 nread = 0;
+            FS_DirectoryEntry ent[8];
+            int e;
+            if (R_FAILED(FSDIR_Read(dir, &nread, 8, ent)) || nread == 0)
+                break;
+            for (e = 0; e < (int)nread; e++) {
+                char name[256];
+                if (ent[e].attributes & FS_ATTRIBUTE_DIRECTORY)
+                    continue;
+                utf16_to_utf8((u8*)name, ent[e].name, sizeof(name) - 1);
+                name[sizeof(name) - 1] = '\0';
+                if (nes_rom_is_nes(name)) {
+                    if (count == cap) {
+                        cap = cap ? cap * 2 : 8;
+                        names = (char**)realloc(names, cap * sizeof(char*));
+                    }
+                    names[count++] = strdup(name);
+                }
+            }
+        }
+        FSDIR_Close(dir);
+    }
+    FSUSER_CloseArchive(sdmc);
+
+    *out_names = names;
+    return count;
+}
+
+void pc_plat_nes_rom_free(char** names, int count) {
+    int i;
+    for (i = 0; i < count; i++) free(names[i]);
+    free(names);
+}
+
+void pc_plat_ensure_nes_save_dir(void) {
+    static const char* kDirs[] = { "/save", "/save/card_a", "/save/card_b" };
+    FS_Archive sdmc = 0;
+    int d;
+
+    if (R_FAILED(FSUSER_OpenArchive(&sdmc, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, ""))))
+        return;
+    for (d = 0; d < 3; d++) {
+        u16 path16[64];
+        int i;
+        for (i = 0; kDirs[d][i] && i < 63; i++)
+            path16[i] = (u16)(unsigned char)kDirs[d][i];
+        path16[i] = 0;
+        FSUSER_CreateDirectory(sdmc, fsMakePath(PATH_UTF16, path16), 0);  /* fails if exists — fine */
+    }
+    FSUSER_CloseArchive(sdmc);
+}
+
 /* --- Graphics --- */
 #define TOP_W 400
 #define TOP_H 240
@@ -156,6 +245,30 @@ static C3D_RenderTarget* s_bottom = NULL;  /* 240x320, GFX_BOTTOM */
 static C3D_RenderTarget* s_rt     = NULL;  /* active render target */
 static C3D_RenderTarget* s_old_rt = NULL;  /* just-left target; clear it once */
 static uint32_t          s_clear = 0x000000FF;  /* black */
+
+/* --- Submenu routing ------------------------------------------------------
+ * When the real game-rendered Inventory/Map submenu is open, the whole game
+ * frame (which is the submenu) is routed to the bottom (touch) screen. */
+static int  s_submenu_active = 0;  /* pc_3ds_submenu_on_bottom() at last frame_begin */
+static int  s_submenu_was    = 0;  /* previous frame's value — for the open rising edge */
+int  g_pc_3ds_manual_bottom = 0;   /* debug toggle preference, respected when idle */
+
+/* AC grass background for the bottom (touch) screen while a submenu is routed
+ * there. 128x128 pow2 tile, repeated behind the submenu UI. Rebuilt every
+ * frame from grass_tile_build() with a slow sway so the field breathes gently
+ * instead of sitting static, like a light breeze moving the grass blades.
+ * PTN_U/V are the repeat counts across the 320x240 bottom screen; each tile
+ * spans 160px, so tiles stay square (1 texel = 1.25 screen px) and the field
+ * only repeats ~2x across the width -- no visible tile grid. */
+#define PTN_PW 128
+#define PTN_PH 128
+#define PTN_U  2.0f   /* 320-wide screen / 160px tiles */
+#define PTN_V  1.5f   /* 240-tall screen / 160px tiles */
+static bool       s_pattern_ok = false;
+static u8*        s_ptn_land   = NULL;   /* 128x128 landscape RGBA */
+static u8*        s_ptn_tiled  = NULL;   /* 128x128 tiled ABGR */
+static u8         s_ptn_real_base[PTN_PW * PTN_PH * 4];  /* 128x128 RGBA */
+static int        s_ptn_real_done = 0;   /* 1 once real grass decoded */
 
 /* --- Shader / vertex pipeline --- */
 static DVLB_s*        s_vshader_dvlb = NULL;
@@ -268,6 +381,244 @@ typedef struct {
     int pinned;   /* overlay/mod textures: never evicted (only released explicitly) */
 } PcTexEntry;
 
+/* Submenu background dot-grid texture (persistent, pinned; declared after
+ * PcTexEntry). Tiled across the bottom screen while a submenu is open. */
+static PcTexEntry s_pattern_tex;
+
+/* Frozen world backdrop for the top (non-touch) screen while a submenu is
+ * routed to the bottom: the world is captured once on the submenu-open rising
+ * edge (one readback per open, not per frame) into a pinned texture, then
+ * redrawn full-screen on the top each submenu frame. */
+#define WB_FW  240                      /* portrait framebuffer dims (top screen) */
+#define WB_FH  400
+#define WB_RW  (WB_FW / 2)              /* downscaled landscape image: 120x200 */
+#define WB_RH  (WB_FH / 2)
+#define WB_PW  256                      /* pow2 texture: 256x128 */
+#define WB_PH  128
+static PcTexEntry s_world_tex;
+static bool       s_world_ok  = false;
+static bool       s_world_has = false;  /* a capture has completed at least once */
+static u8*        s_wb_linear = NULL;   /* full-res readback (240x400 RGBA8) */
+static u8*        s_wb_land   = NULL;   /* transposed+downsampled landscape (WB_RH*WB_RW) */
+static u8*        s_wb_tiled  = NULL;   /* pow2 tiled upload (WB_PW*WB_PH) */
+
+static void tile_rgba(const u8* lin, u8* out, int w, int h, int pw, int ph, int linear_filter);
+
+/* Deterministic pseudo-random value in [0,1) from a position seed, so the
+ * tile stays fixed (blades only sway; the field does not swim). */
+static float ptn_hash01(int x, int y, int salt) {
+    unsigned h = (unsigned)(x * 374761393 + y * 668265263 + salt * 1442695041);
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h = (h ^ (h >> 16)) & 0xFFFFFFu;
+    return (float)h / (float)0xFFFFFFu;
+}
+
+/* A single blade's fixed layout: base, height, lean and sway phase. */
+#define PTN_BLADES 70
+typedef struct {
+    int bx, by;     /* base pixel in the tile */
+    int bh;         /* height in px (grows downward from the base row) */
+    float phase;    /* sway phase offset, 0..2pi */
+} PtnBlade;
+
+/* Seamless value noise on a 16x16 lattice: lattice indices wrap so the field
+ * is periodic over the tile and never shows a hard edge at the tiling seam. */
+static float ptn_noise_wrap(float u, float v) {
+    int x0 = (int)floorf(u), y0 = (int)floorf(v);
+    float fx = u - (float)x0, fy = v - (float)y0;
+    static const int L = 16;
+    int xa = x0 % L, ya = y0 % L;
+    if (xa < 0) xa += L;
+    if (ya < 0) ya += L;
+    int xb = (xa + 1) % L, yb = (ya + 1) % L;
+    float n00 = ptn_hash01(xa, ya, 9);
+    float n10 = ptn_hash01(xb, ya, 9);
+    float n01 = ptn_hash01(xa, yb, 9);
+    float n11 = ptn_hash01(xb, yb, 9);
+    float sx = fx * fx * (3.0f - 2.0f * fx);
+    float sy = fy * fy * (3.0f - 2.0f * fy);
+    float a = n00 + (n10 - n00) * sx;
+    float b = n01 + (n11 - n01) * sx;
+    return a + (b - a) * sy;   /* 0..1 */
+}
+
+/* Game symbols for the field ground textures. On PC they are BSS stubs filled
+ * at runtime: grass_tex_dummy[] (CI4 32x32, 512B) receives the real grass tile
+ * from mFM_LoadBGCommonTex(), and earth_pal_dummy[] (16 RGB5A3 entries) is the
+ * monthly field palette copied by mFM_LoadBGCommonMonthlyPal(). These carry
+ * the genuine AC grass look (season-dependent), so the backdrop uses them
+ * whenever the field data is in memory; the procedural tile is only the fallback
+ * for the very first frames before the assets load. */
+extern u8 grass_tex_dummy[];
+extern u8 earth_pal_dummy[];
+
+static void grass_real_decode(void) {
+    int i;
+    u8 pal[16][4];
+    int scale = 4;                       /* PTN_PW/32 */
+
+    /* Decode RGB5A3 palette (native LE u16 after do_swap). The field loads
+     * earth_pal_dummy with GX_TL_RGB5A3 (see emu64 gsDPLoadTLUT_Dolphin). */
+    for (i = 0; i < 16; i++) {
+        u16 val = ((u16*)earth_pal_dummy)[i];
+        if (val & 0x8000) {
+            pal[i][0] = (u8)((val >> 10 & 0x1F) * 255 / 31);
+            pal[i][1] = (u8)((val >>  5 & 0x1F) * 255 / 31);
+            pal[i][2] = (u8)((val       & 0x1F) * 255 / 31);
+            pal[i][3] = 0xFF;
+        } else {
+            pal[i][3] = (u8)((val >> 12 & 0x07) * 255 / 7);
+            pal[i][0] = (u8)((val >>  8 & 0x0F) * 255 / 15);
+            pal[i][1] = (u8)((val >>  4 & 0x0F) * 255 / 15);
+            pal[i][2] = (u8)((val       & 0x0F) * 255 / 15);
+        }
+    }
+
+    /* CI4 32x32, tiled in 8x8 blocks (Dolphin C4 layout) -> RGBA8, then
+     * nearest-neighbor upscale to the PTN tile for the backdrop. */
+    {
+        int by;
+        const u8* src = grass_tex_dummy;
+        for (by = 0; by < 4; by++) {
+            int bx;
+            for (bx = 0; bx < 4; bx++) {
+                int yy;
+                for (yy = 0; yy < 8; yy++) {
+                    int xx;
+                    for (xx = 0; xx < 8; xx += 2) {
+                        u8 v = *src++;
+                        u8 ci0 = (v >> 4) & 0xF, ci1 = v & 0xF;
+                        int sx0 = bx*8 + xx, sy = by*8 + yy;
+                        int sx1 = sx0 + 1;
+                        int k;
+                        for (k = 0; k < 2; k++) {
+                            int sx = (k == 0) ? sx0 : sx1;
+                            u8 ci = (k == 0) ? ci0 : ci1;
+                            int dy, dx;
+                            for (dy = 0; dy < scale; dy++) {
+                                int py = sy*scale + dy;
+                                if (py >= PTN_PH) continue;
+                                for (dx = 0; dx < scale; dx++) {
+                                    int px = sx*scale + dx;
+                                    if (px >= PTN_PW) continue;
+                                    u8* q = s_ptn_real_base + (py*PTN_PW + px)*4;
+                                    q[0] = pal[ci][0]; q[1] = pal[ci][1];
+                                    q[2] = pal[ci][2]; q[3] = pal[ci][3];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    s_ptn_real_done = 1;
+}
+
+/* Rebuild the grass field for the given time t (seconds). Prefers the genuine
+ * AC grass texture decoded from the field data (grass_tex_dummy + seasonal
+ * earth palette); a slow brightness breath gives the "little animation". Falls
+ * back to a procedural tufted field for the first frames before assets load. */
+static void grass_tile_build(float t) {
+    int pw = PTN_PW, ph = PTN_PH;
+
+    /* Try to latch the real field grass texture once it is in memory. The BSS
+     * stub grass_tex_dummy is zeroed until mFM_LoadBGCommonTex() has run (and
+     * earth_pal_dummy until LoadBGCommonMonthlyPal), so keep re-checking. */
+    if (!s_ptn_real_done) {
+        int probe;
+        u32 nonzero = 0;
+        for (probe = 0; probe < 512; probe++) {
+            if (grass_tex_dummy[probe]) { nonzero = 1; break; }
+        }
+        for (probe = 0; probe < 32 && nonzero; probe++) {
+            if (((const u8*)earth_pal_dummy)[probe]) { break; }
+            if (probe == 31) nonzero = 0;
+        }
+        if (nonzero) grass_real_decode();
+    }
+
+    if (s_ptn_real_done) {
+        /* Slow breath: +-2% luma at ~0.3Hz from the cached real tile. Also
+         * darken at night using the game's own time-of-day curve, so the
+         * backdrop matches the field outside. */
+        float daynight = pc_3ds_day_night_brightness();
+        float breathe = (1.0f + 0.02f * sinf(t * 0.30f * 6.28319f)) * daynight;
+        int idx;
+        for (idx = 0; idx < pw * ph; idx++) {
+            u8* p = s_ptn_land + idx*4;
+            p[0] = (u8)(s_ptn_real_base[idx*4+0] * breathe);
+            p[1] = (u8)(s_ptn_real_base[idx*4+1] * breathe);
+            p[2] = (u8)(s_ptn_real_base[idx*4+2] * breathe);
+            p[3] = 0xFF;
+        }
+        tile_rgba(s_ptn_land, s_ptn_tiled, pw, ph, pw, ph, 0);
+        C3D_TexUpload(&s_pattern_tex.tex, s_ptn_tiled);
+        return;
+    }
+
+    static PtnBlade blades[PTN_BLADES];
+    static int inited = 0;
+    int i;
+
+    if (!inited) {
+        for (i = 0; i < PTN_BLADES; i++) {
+            blades[i].bx = 0 + (int)(ptn_hash01(i, 0, 1) * pw);
+            blades[i].by = 0 + (int)(ptn_hash01(i, 0, 2) * ph);
+            blades[i].bh = 24 + (int)(ptn_hash01(i, 0, 3) * 32);   /* 24..55 px tall */
+            blades[i].phase = ptn_hash01(i, 0, 4) * 6.2832f;
+        }
+        inited = 1;
+    }
+
+    /* Slow sway shared by all blades: +-1.5px at ~0.4Hz. */
+    float sway = sinf(t * 0.35f) * 1.5f;
+
+    /* Base: seamless mottle from wrapped value noise over a 16x16 lattice
+     * (big soft patches, no checkerboard, no hard tile edge). */
+    for (int y = 0; y < ph; y++) {
+        for (int x = 0; x < pw; x++) {
+            float m = ptn_noise_wrap((float)x * 16.0f / (float)pw, (float)y * 16.0f / (float)ph);
+            float luma = 0.88f + 0.12f * m;
+            u8* p = s_ptn_land + ((unsigned)(y * pw + x)) * 4;
+            p[0] = (u8)(0x84 * luma);
+            p[1] = (u8)(0xBE * luma);
+            p[2] = (u8)(0x4C * luma);
+            p[3] = 0xFF;
+        }
+    }
+
+    /* Stamp blades directly into the tile with wrapped coordinates, so blades
+     * that cross the tile edge continue on the far side (seamless tiling). */
+    for (i = 0; i < PTN_BLADES; i++) {
+        int bx = blades[i].bx + (int)(sway * sinf(blades[i].phase));
+        int by = blades[i].by;
+        int hgt = blades[i].bh;
+        for (int yy = 1; yy <= hgt; yy++) {
+            int lean = (int)(0.5f + ((float)yy / hgt) * 2.0f);
+            for (int xx = -lean; xx <= lean; xx++) {
+                int px = bx + xx;
+                int py = by + yy;
+                px = ((px % pw) + pw) % pw;
+                py = ((py % ph) + ph) % ph;
+                u8* q = s_ptn_land + ((unsigned)(py * pw + px)) * 4;
+                if (xx == 0) {
+                    if (yy <= 2)            { q[0] = 0x38; q[1] = 0x5B; q[2] = 0x24; q[3] = 0xFF; }
+                    else if (yy >= hgt - 1) { q[0] = 0x7F; q[1] = 0xA6; q[2] = 0x3E; q[3] = 0xFF; }
+                    else                    { q[0] = 0x55; q[1] = 0x72; q[2] = 0x2E; q[3] = 0xFF; }
+                } else {
+                    if (yy >= hgt - 2)      { q[0] = 0x68; q[1] = 0x8C; q[2] = 0x36; q[3] = 0xFF; }
+                    else                    { q[0] = 0x47; q[1] = 0x64; q[2] = 0x2A; q[3] = 0xFF; }
+                }
+            }
+        }
+    }
+
+    tile_rgba(s_ptn_land, s_ptn_tiled, pw, ph, pw, ph, 0);
+    C3D_TexUpload(&s_pattern_tex.tex, s_ptn_tiled);
+}
+
+
 void pc_plat_gfx_init(void) {
     gfxInitDefault();
     /* Release (PC_3DS_NO_DEBUG_TEXT): keep s_log closed so every AC_LOG /
@@ -285,6 +636,50 @@ void pc_plat_gfx_init(void) {
     C3D_RenderTargetSetOutput(s_bottom, GFX_BOTTOM, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
     s_rt = s_top;
     pc_plat_efb_capture_init();
+
+    /* Submenu background pattern: a small pow2 tile repeated across the bottom
+     * screen while a submenu is routed there. A soft grass-green field with
+     * swaying grass blades; rebuilt each frame by grass_tile_build() so the
+     * breeze animation runs while the backdrop is visible. */
+    {
+        s_ptn_land  = (u8*)linearAlloc(PTN_PW * PTN_PH * 4);
+        s_ptn_tiled = (u8*)linearAlloc(PTN_PW * PTN_PH * 4);
+        if (s_ptn_land && s_ptn_tiled && C3D_TexInit(&s_pattern_tex.tex, PTN_PW, PTN_PH, GPU_RGBA8)) {
+            grass_tile_build(0.0f);
+            C3D_TexSetFilter(&s_pattern_tex.tex, GPU_LINEAR, GPU_LINEAR);
+            C3D_TexSetWrap(&s_pattern_tex.tex, GPU_REPEAT, GPU_REPEAT);
+            s_pattern_tex.used = 1; s_pattern_tex.pinned = 1;
+            s_pattern_tex.w = PTN_PW; s_pattern_tex.h = PTN_PH;
+            s_pattern_tex.fmt = 0;
+            s_pattern_tex.uvs = 1.0f; s_pattern_tex.uvt = 1.0f;
+            s_pattern_tex.key = 0; s_pattern_tex.hash = 0;
+            s_pattern_tex.last_used_frame = -1;
+            s_pattern_ok = true;
+        }
+    }
+
+    /* Frozen world backdrop (top screen) while a submenu is open: same
+     * dedicated pinned texture + staging buffers, allocated at boot while the
+     * linear heap is free. */
+    {
+        s_wb_linear = (u8*)linearAlloc(WB_FW * WB_FH * 4);
+        s_wb_land   = (u8*)linearAlloc(WB_RH * WB_RW * 4);
+        s_wb_tiled  = (u8*)linearAlloc(WB_PW * WB_PH * 4);
+        if (s_wb_linear && s_wb_land && s_wb_tiled &&
+            C3D_TexInit(&s_world_tex.tex, WB_PW, WB_PH, GPU_RGBA8)) {
+            C3D_TexSetFilter(&s_world_tex.tex, GPU_LINEAR, GPU_LINEAR);
+            C3D_TexSetWrap(&s_world_tex.tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+            s_world_tex.used = 1; s_world_tex.pinned = 1;
+            s_world_tex.w = WB_RH; s_world_tex.h = WB_RW;
+            s_world_tex.fmt = 0;
+            s_world_tex.uvs = 1.0f; s_world_tex.uvt = 1.0f;
+            s_world_tex.key = 0; s_world_tex.hash = 0;
+            s_world_tex.last_used_frame = -1;
+            s_world_ok = true;
+            pc_plat_diag("world_bg: frozen top ready (linear free %u KiB)\n",
+                         (unsigned)(linearSpaceFree() / 1024));
+        }
+    }
 
     /* Shader program */
     s_vshader_dvlb = DVLB_ParseFile((u32*)vshader_shbin, vshader_shbin_size);
@@ -357,6 +752,20 @@ void pc_plat_gfx_init(void) {
 void pc_plat_gfx_shutdown(void) {
     pc_ovl_shutdown();
     pc_plat_efb_capture_cleanup();
+    if (s_pattern_ok) {
+        C3D_TexDelete(&s_pattern_tex.tex);
+        if (s_ptn_land)  { linearFree(s_ptn_land);  s_ptn_land = NULL; }
+        if (s_ptn_tiled) { linearFree(s_ptn_tiled); s_ptn_tiled = NULL; }
+        s_pattern_ok = false;
+    }
+    if (s_world_ok) {
+        C3D_TexDelete(&s_world_tex.tex);
+        if (s_wb_linear) { linearFree(s_wb_linear); s_wb_linear = NULL; }
+        if (s_wb_land)   { linearFree(s_wb_land);   s_wb_land = NULL; }
+        if (s_wb_tiled)  { linearFree(s_wb_tiled);  s_wb_tiled = NULL; }
+        s_world_ok = false;
+    }
+    s_world_has = false;
     if (s_log) { fclose(s_log); s_log = NULL; }
     if (s_vring) { linearFree(s_vring); s_vring = NULL; }
     if (s_vbo) { linearFree(s_vbo); s_vbo = NULL; }
@@ -378,6 +787,34 @@ void pc_plat_set_screen(int use_bottom) {
 
 int pc_plat_screen_is_bottom(void) {
     return s_rt == s_bottom;
+}
+
+int pc_plat_swkbd_input(const char* prefill, int max_len, int multiline, char* out, int out_size) {
+    SwkbdState sw;
+
+    if (out_size <= 0) return 0;
+    if (max_len < 1) max_len = 1;
+    if (max_len > 500) max_len = 500; /* libctru cap */
+
+    swkbdInit(&sw, SWKBD_TYPE_WESTERN, 2, max_len);
+    swkbdSetValidation(&sw, SWKBD_ANYTHING, 0, 0);
+    if (multiline) {
+        swkbdSetFeatures(&sw, SWKBD_MULTILINE | SWKBD_FIXED_WIDTH);
+    } else {
+        swkbdSetFeatures(&sw, 0);
+    }
+    swkbdSetHintText(&sw, "Enter text, then press OK.");
+    swkbdSetButton(&sw, SWKBD_BUTTON_LEFT,  "Cancel", false);
+    swkbdSetButton(&sw, SWKBD_BUTTON_RIGHT, "OK",     true);
+    if (prefill != NULL && prefill[0] != '\0') {
+        swkbdSetInitialText(&sw, prefill);
+    }
+
+    if (swkbdInputText(&sw, out, (size_t)out_size) != SWKBD_BUTTON_RIGHT) {
+        return 0; /* cancelled */
+    }
+    out[out_size - 1] = '\0';
+    return 1;
 }
 
 float pc_plat_aspect_factor(void) {
@@ -479,31 +916,53 @@ static int reduce_color(const PcTevState* t, const PcTevStage* st,
     int kc = st->kcsel;
     *need_const = 0;
     float cv[4];
-    #define EMIT(slot, s) do{ int sc,o2; if(csrc((s),t,kc,tex_src,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=o2; }while(0)
-    #define EMIT_INV(slot, s) do{ int sc,o2; if(csrc((s),t,kc,tex_src,&sc,&o2,cv)){ *need_const=1; memcpy(cval,cv,16);} src[slot]=sc; op[slot]=inverse_rgb_op(o2); }while(0)
+    /* A PICA stage has one RGBA constant, but a GX stage may read one constant
+     * as RGB (e.g. PRIMITIVE) and another only as ALPHA (e.g. the lerp factor).
+     * Keep the two apart and pack them into the single register: RGB from the
+     * colour-read constant, A from the alpha-read constant. */
+    float ccol[4] = {1,1,1,1}, ccal[4] = {1,1,1,1};
+    int nccol = 0, nccal = 0;
+    #define EMIT_IMPL(slot, s, inv) do{ int sc,o2; \
+        if(csrc((s),t,kc,tex_src,&sc,&o2,cv)){ \
+            o2 = (inv) ? inverse_rgb_op(o2) : o2; \
+            *need_const = 1; \
+            if (o2 == GPU_TEVOP_RGB_SRC_ALPHA || o2 == GPU_TEVOP_RGB_ONE_MINUS_SRC_ALPHA) { if (!nccal) memcpy(ccal, cv, 16); nccal++; } \
+            else { if (!nccol) memcpy(ccol, cv, 16); nccol++; } \
+            src[slot]=sc; op[slot]=o2; \
+        } else { src[slot]=sc; op[slot]=(inv)?inverse_rgb_op(o2):o2; } \
+    }while(0)
+    #define EMIT(slot, s) EMIT_IMPL(slot, s, 0)
+    #define EMIT_INV(slot, s) EMIT_IMPL(slot, s, 1)
     src[0]=src[1]=src[2]=GPU_PREVIOUS; op[0]=op[1]=op[2]=GPU_TEVOP_RGB_SRC_COLOR;
 
-    if (za && zb && zc) { EMIT(0,d); return GPU_REPLACE; }          /* out = d */
-    if (zd) {
-        if (zc)      { EMIT(0,a); return GPU_REPLACE; }             /* lerp(a,b,0)=a */
-        if (c1)      { EMIT(0,b); return GPU_REPLACE; }             /* lerp(a,b,1)=b */
-        if (za)      { EMIT(0,b); EMIT(1,c); return GPU_MODULATE; } /* b*c */
-        if (zb)      { EMIT(0,a); EMIT_INV(1,c); return GPU_MODULATE; } /* a*(1-c) */
-        EMIT(0,b); EMIT(1,a); EMIT(2,c); return GPU_INTERPOLATE;    /* lerp(a,b,c) */
+    int cfunc;
+    if (za && zb && zc)      { EMIT(0,d); cfunc = GPU_REPLACE; }      /* out = d */
+    else if (zd) {
+        if (zc)      { EMIT(0,a); cfunc = GPU_REPLACE; }              /* lerp(a,b,0)=a */
+        else if (c1) { EMIT(0,b); cfunc = GPU_REPLACE; }              /* lerp(a,b,1)=b */
+        else if (za) { EMIT(0,b); EMIT(1,c); cfunc = GPU_MODULATE; }  /* b*c */
+        else if (zb) { EMIT(0,a); EMIT_INV(1,c); cfunc = GPU_MODULATE; } /* a*(1-c) */
+        else         { EMIT(0,a); EMIT(1,b); EMIT(2,c); cfunc = GPU_INTERPOLATE; } /* lerp(a,b,c) = a*(1-c)+b*c; PICA source3 is the factor (Azahar: mix(src2,src1,src3)) */
     }
     /* d != 0 */
-    if (za && zb) { EMIT(0,d); return GPU_REPLACE; }
-    if (za)      { EMIT(0,b); EMIT(1,c); EMIT(2,d);                 /* d + b*c */
-                   return (st->cop==1) ? GPU_MODULATE : GPU_MULTIPLY_ADD; }
-    if (zb)      { EMIT(0,a); EMIT_INV(1,c); EMIT(2,d);             /* d + a*(1-c) */
-                   return (st->cop==1) ? GPU_MODULATE : GPU_MULTIPLY_ADD; }
-    if (zc)      { if (st->cop==1){ EMIT(0,d); EMIT(1,a); return GPU_SUBTRACT; }
-                   EMIT(0,a); EMIT(1,d); return GPU_ADD; }          /* d + a */
-    if (c1)      { if (st->cop==1){ EMIT(0,d); EMIT(1,b); return GPU_SUBTRACT; }
-                   EMIT(0,b); EMIT(1,d); return GPU_ADD; }          /* d + b */
-    EMIT(0,b); EMIT(1,a); EMIT(2,c); return GPU_INTERPOLATE;        /* approx: drop d */
+    else if (za && zb)       { EMIT(0,d); cfunc = GPU_REPLACE; }
+    else if (za)             { EMIT(0,b); EMIT(1,c); EMIT(2,d);      /* d + b*c */
+                               cfunc = (st->cop==1) ? GPU_MODULATE : GPU_MULTIPLY_ADD; }
+    else if (zb)             { EMIT(0,a); EMIT_INV(1,c); EMIT(2,d);  /* d + a*(1-c) */
+                               cfunc = (st->cop==1) ? GPU_MODULATE : GPU_MULTIPLY_ADD; }
+    else if (zc)             { if (st->cop==1){ EMIT(0,d); EMIT(1,a); cfunc = GPU_SUBTRACT; }
+                               else { EMIT(0,a); EMIT(1,d); cfunc = GPU_ADD; } } /* d + a */
+    else if (c1)             { if (st->cop==1){ EMIT(0,d); EMIT(1,b); cfunc = GPU_SUBTRACT; }
+                               else { EMIT(0,b); EMIT(1,d); cfunc = GPU_ADD; } } /* d + b */
+    else                     { EMIT(0,a); EMIT(1,b); EMIT(2,c); cfunc = GPU_INTERPOLATE; } /* approx: drop d */
+
+    if (nccol && nccal) { memcpy(cval, ccol, 12); cval[3] = ccal[3]; }
+    else if (nccol)     { memcpy(cval, ccol, 16); }
+    else if (nccal)     { memcpy(cval, ccal, 16); }
+    #undef EMIT_IMPL
     #undef EMIT
     #undef EMIT_INV
+    return cfunc;
 }
 
 /* Reduce GC stage alpha. Mirrors reduce_color with alpha sources. */
@@ -523,13 +982,12 @@ static int reduce_alpha(const PcTevState* t, const PcTevStage* st,
         if (zc) { EMITA(0,a); return GPU_REPLACE; }
         if (za) { EMITA(0,b); EMITA(1,c); return GPU_MODULATE; }
         if (zb) { EMITA(0,a); EMITA_INV(1,c); return GPU_MODULATE; }
-        EMITA(0,b); EMITA(1,a); EMITA(2,c); return GPU_INTERPOLATE;
+        EMITA(0,a); EMITA(1,b); EMITA(2,c); return GPU_INTERPOLATE;
     }
     if (za && zb) { EMITA(0,d); return GPU_REPLACE; }
     if (za) { EMITA(0,b); EMITA(1,c); EMITA(2,d); return (st->aop==1)?GPU_MODULATE:GPU_MULTIPLY_ADD; }
     if (zb) { EMITA(0,a); EMITA_INV(1,c); EMITA(2,d); return (st->aop==1)?GPU_MODULATE:GPU_MULTIPLY_ADD; }
-    if (zc) { if(st->aop==1){EMITA(0,d);EMITA(1,a);return GPU_SUBTRACT;} EMITA(0,a);EMITA(1,d);return GPU_ADD; }
-    EMITA(0,b); EMITA(1,a); EMITA(2,c); return GPU_INTERPOLATE;
+    EMITA(0,a); EMITA(1,b); EMITA(2,c); return GPU_INTERPOLATE;
     #undef EMITA
     #undef EMITA_INV
 }
@@ -1541,12 +1999,214 @@ void pc_plat_touch_read(int* x, int* y, int* held) {
     if (held) *held = touch ? 1 : 0;
 }
 
+/* Draw the dot-grid pattern full-screen on the bottom target. Called from
+ * frame_begin while a submenu routes the game frame to the bottom, before the
+ * game draws the submenu UI over it. Pass-through TEV + orthographic
+ * projection, with the bottom's landscape dims and a repeat-wrapped tiling
+ * texture. */
+static void pattern_bg_draw_bottom(void) {
+    if (!s_pattern_ok || !s_bottom || !s_rt || !s_vring) return;
+    if (s_vring_used + 6 > VTX_RING_CAP) return;
+
+    /* Animate the grass: rebuild the tile with the current time so the blades
+     * sway. Time is derived from the frame counter in pc_3ds_glue.c. */
+    {
+        extern u32 pc_frame_counter;
+        grass_tile_build((float)pc_frame_counter / 60.0f);
+    }
+
+    pc_plat_draw_flush();
+    C3D_FrameDrawOn(s_bottom);
+
+    int first = s_vring_used;
+    float x = 0, y = 0, w = (float)BOT_W, h = (float)BOT_H;
+    const float r = 1, g = 1, b = 1, a = 1;
+    PlatVtx q[6] = {
+        { x,     y,     0, 0,0,1, r,g,b,a,  0,      0 },
+        { x,     y + h, 0, 0,0,1, r,g,b,a,  0,      PTN_V },
+        { x + w, y,     0, 0,0,1, r,g,b,a,  PTN_U,  0 },
+        { x + w, y,     0, 0,0,1, r,g,b,a,  PTN_U,  0 },
+        { x,     y + h, 0, 0,0,1, r,g,b,a,  0,      PTN_V },
+        { x + w, y + h, 0, 0,0,1, r,g,b,a,  PTN_U,  PTN_V },
+    };
+    memcpy(s_vring + first, q, sizeof(q));
+    s_vring_used += 6;
+
+    C3D_Mtx ovm;
+    ovm.r[0] = FVec4_New(0.0f, -2.0f / 240.0f, 0.0f, 1.0f);
+    ovm.r[1] = FVec4_New(-2.0f / (float)BOT_W, 0.0f, 0.0f, 1.0f);
+    ovm.r[2] = FVec4_New(0.0f, 0.0f, 0.0f, 0.0f);
+    ovm.r[3] = FVec4_New(0.0f, 0.0f, 0.0f, 1.0f);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &ovm);
+    for (int unit = 0; unit < 3; unit++) {
+        if (s_uLoc_texmtx[unit] >= 0) {
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx[unit],   1.0f, 0.0f, 0.0f, 0.0f);
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx[unit]+1, 0.0f, 1.0f, 0.0f, 0.0f);
+        }
+        if (s_uLoc_uvscale[unit] >= 0)
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale[unit], 1.0f, 1.0f, 1.0f, 1.0f);
+    }
+    C3D_TexEnv* env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+    for (int i = 1; i < 6; i++) {
+        C3D_TexEnv* e = C3D_GetTexEnv(i);
+        C3D_TexEnvInit(e);
+        C3D_TexEnvSrc(e, C3D_Both, GPU_PREVIOUS, 0, 0);
+        C3D_TexEnvFunc(e, C3D_Both, GPU_REPLACE);
+    }
+    C3D_TexBind(0, &s_pattern_tex.tex);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_ALL);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+    C3D_CullFace(GPU_CULL_NONE);
+    C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+    C3D_DrawArrays(GPU_TRIANGLES, first, 6);
+
+    C3D_FrameDrawOn(s_rt);   /* restore the game target */
+}
+
+/* Capture the top (non-touch) screen once, on the submenu-open rising edge.
+ * The world was rendered to the top until the submenu opened, so a single
+ * readback here freezes it; the result is redrawn on the top each submenu
+ * frame. Runs at frame_begin before C3D_FrameBegin, where the GX queue is
+ * idle (previous C3D_FrameEnd drained it) so the transfer is synchronous-safe.
+ * One readback per open — no per-frame cost. */
+static void world_bg_capture(void) {
+    if (!s_world_ok || !s_top) return;
+    u8* linear = s_wb_linear;
+    u8* land = s_wb_land;
+    u8* tiled = s_wb_tiled;
+    if (!linear || !land || !tiled) return;
+
+    int fw = WB_FW, fh = WB_FH;
+    int rw = WB_RW, rh = WB_RH;
+
+    u32 xfer = GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |
+               GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
+               GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8) |
+               GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO);
+
+    /* Out-of-frame C3D_SyncDisplayTransfer (safe path): flushes the idle GX
+     * queue, submits this transfer, and waits on its PPF. Same as the EFB
+     * capture, which runs at frame_end. */
+    C3D_SyncDisplayTransfer((u32*)s_top->frameBuf.colorBuf, GX_BUFFER_DIM(fw, fh),
+                            (u32*)linear, GX_BUFFER_DIM(fw, fh), xfer);
+
+    /* Fused 2x2 box-average + rotate, identical mapping to the EFB capture
+     * (landscape: row 0 = screen top, column 0 = screen left). */
+    for (int y = 0; y < rw; y++) {
+        u8* dst = land + (y * rh + 0) * 4;
+        for (int x = 0; x < rh; x++) {
+            int rxx = x;
+            int ryy = rw - 1 - y;
+            const u8* p0 = linear + ((2 * rxx + 0) * fw + (2 * ryy + 0)) * 4;
+            const u8* p1 = linear + ((2 * rxx + 1) * fw + (2 * ryy + 0)) * 4;
+            const u8* p2 = linear + ((2 * rxx + 0) * fw + (2 * ryy + 1)) * 4;
+            const u8* p3 = linear + ((2 * rxx + 1) * fw + (2 * ryy + 1)) * 4;
+            dst[0] = (u8)(((unsigned)p0[3] + p1[3] + p2[3] + p3[3]) >> 2);
+            dst[1] = (u8)(((unsigned)p0[2] + p1[2] + p2[2] + p3[2]) >> 2);
+            dst[2] = (u8)(((unsigned)p0[1] + p1[1] + p2[1] + p3[1]) >> 2);
+            dst[3] = (u8)(((unsigned)p0[0] + p1[0] + p2[0] + p3[0]) >> 2);
+            dst += 4;
+        }
+    }
+
+    tile_rgba(land, tiled, WB_RH, WB_RW, WB_PW, WB_PH, 1);
+    C3D_TexUpload(&s_world_tex.tex, tiled);
+    s_st_projView_dirty = 1;
+    s_st_tex[0] = s_st_tex[1] = s_st_tex[2] = (const void*)-1;
+    s_world_has = true;
+    pc_plat_diag("world_bg: frozen top captured\n");
+}
+
+/* Draw the captured world full-screen on the top (non-touch) target while a
+ * submenu is routed to the bottom. Pass-through TEV + orthographic projection,
+ * landscape dims (TOP_W x TOP_H), mirroring the pattern draw. */
+static void world_bg_draw_top(void) {
+    if (!s_world_ok || !s_world_has || !s_top || !s_rt || !s_vring) return;
+    if (s_vring_used + 6 > VTX_RING_CAP) return;
+
+    pc_plat_draw_flush();
+    C3D_FrameDrawOn(s_top);
+
+    int first = s_vring_used;
+    float x = 0, y = 0, w = (float)TOP_W, h = (float)TOP_H;
+    const float r = 1, g = 1, b = 1, a = 1;
+    PlatVtx q[6] = {
+        { x,     y,     0, 0,0,1, r,g,b,a,  0, 0 },
+        { x,     y + h, 0, 0,0,1, r,g,b,a,  0, 1 },
+        { x + w, y,     0, 0,0,1, r,g,b,a,  1, 0 },
+        { x + w, y,     0, 0,0,1, r,g,b,a,  1, 0 },
+        { x,     y + h, 0, 0,0,1, r,g,b,a,  0, 1 },
+        { x + w, y + h, 0, 0,0,1, r,g,b,a,  1, 1 },
+    };
+    memcpy(s_vring + first, q, sizeof(q));
+    s_vring_used += 6;
+
+    C3D_Mtx ovm;
+    ovm.r[0] = FVec4_New(0.0f, -2.0f / 240.0f, 0.0f, 1.0f);
+    ovm.r[1] = FVec4_New(-2.0f / (float)TOP_W, 0.0f, 0.0f, 1.0f);
+    ovm.r[2] = FVec4_New(0.0f, 0.0f, 0.0f, 0.0f);
+    ovm.r[3] = FVec4_New(0.0f, 0.0f, 0.0f, 1.0f);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uLoc_projView, &ovm);
+    for (int unit = 0; unit < 3; unit++) {
+        if (s_uLoc_texmtx[unit] >= 0) {
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx[unit],   1.0f, 0.0f, 0.0f, 0.0f);
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_texmtx[unit]+1, 0.0f, 1.0f, 0.0f, 0.0f);
+        }
+        if (s_uLoc_uvscale[unit] >= 0)
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLoc_uvscale[unit], 1.0f, 1.0f, 1.0f, 1.0f);
+    }
+    C3D_TexEnv* env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+    for (int i = 1; i < 6; i++) {
+        C3D_TexEnv* e = C3D_GetTexEnv(i);
+        C3D_TexEnvInit(e);
+        C3D_TexEnvSrc(e, C3D_Both, GPU_PREVIOUS, 0, 0);
+        C3D_TexEnvFunc(e, C3D_Both, GPU_REPLACE);
+    }
+    C3D_TexBind(0, &s_world_tex.tex);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_ALL);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+    C3D_CullFace(GPU_CULL_NONE);
+    C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+    C3D_DrawArrays(GPU_TRIANGLES, first, 6);
+
+    C3D_FrameDrawOn(s_rt);   /* restore the game target */
+}
+
 void pc_plat_frame_begin(void) {
     s_vring_used = 0;
     g_perf_vring_overflow = 0;
     g_dbg_vcmin = 1.0f; g_dbg_vcmax = 0.0f; g_dbg_vc_n = 0;
     s_log_frame++;
     AC_LOG("--- FRAME %d START ---\n", s_log_frame);
+
+    /* Route the real game-rendered submenu (Inventory/Map) to the bottom touch
+     * screen. The bottom carries the game's submenu frame over the platform's
+     * pattern backdrop. */
+    s_submenu_active = pc_3ds_submenu_on_bottom();
+
+    /* Frozen world backdrop: on the submenu-open rising edge, capture the top
+     * screen once. It still holds the world rendered while the submenu was
+     * closed, and doing it here (before C3D_FrameBegin clears it) is one
+     * readback per open, not per frame. */
+    if (s_submenu_active && !s_submenu_was)
+        world_bg_capture();
+    s_submenu_was = s_submenu_active;
 
     /* Invalidate the per-draw state cache: citro3d state is re-established each
      * frame, so the first draw must re-emit TEV/depth/cull/texture. */
@@ -1582,6 +2242,31 @@ void pc_plat_frame_begin(void) {
         BufInfo_Init(buf);
         BufInfo_Add(buf, s_vring, sizeof(PlatVtx), 4, 0x3210); /* attribs 0,1,2,3 */
     }
+
+    /* Route the real game-rendered submenu (Inventory/Map) to the bottom touch
+     * screen. When the target changes mid-frame, re-clear + re-bind the final
+     * target so the game's draws land on the right screen. (s_submenu_active
+     * was resolved at the top of frame_begin, above.) */
+    if (s_submenu_active) {
+        if (s_rt != s_bottom)
+            pc_plat_set_screen(1);
+        C3D_RenderTargetClear(s_rt, C3D_CLEAR_ALL, s_clear, 0);
+        C3D_FrameDrawOn(s_rt);
+        pattern_bg_draw_bottom();   /* dot-grid backdrop under the submenu UI */
+        world_bg_draw_top();        /* frozen world backdrop on the top screen */
+        C3D_FrameDrawOn(s_rt);      /* (re)bind the game target */
+    } else if (s_rt != (g_pc_3ds_manual_bottom ? s_bottom : s_top)) {
+        pc_plat_set_screen(g_pc_3ds_manual_bottom);  /* manual toggle preference */
+        C3D_RenderTargetClear(s_rt, C3D_CLEAR_ALL, s_clear, 0);
+        C3D_FrameDrawOn(s_rt);
+    }
+
+    /* Always show the AC grass pattern on the bottom (touch) screen while the
+     * game renders to the top: it is the backdrop for the submenu UI when open
+     * (handled above) and also sits behind the free-screen overlay when idle,
+     * so the bottom screen never shows a blank/black frame. */
+    if (s_rt == s_top && s_pattern_ok)
+        pattern_bg_draw_bottom();
 }
 
 /* Block until the next vertical blank — one VI retrace at 60 Hz. */
@@ -1591,7 +2276,9 @@ void pc_plat_wait_vblank(void) {
 
 void pc_plat_frame_end(void) {
     pc_plat_draw_flush();   /* emit the final pending batch before presenting */
-    pc_ovl_render();        /* draw the free-screen overlay (mod API) */
+    if (!s_submenu_active)
+        pc_ovl_render();    /* free-screen overlay: suppressed while the real
+                             * submenu owns the bottom screen */
     C3D_FrameEnd(0);
     if (s_pending_cap_dest)
         pc_plat_efb_capture_finish();   /* queue drained: safe synchronous readback */
@@ -1611,54 +2298,29 @@ void pc_plat_frame_end(void) {
             C3D_SyncDisplayTransfer((u32*)s_top->frameBuf.colorBuf, GX_BUFFER_DIM(fw, fh),
                                     (u32*)s_cap_linear, GX_BUFFER_DIM(fw, fh), xfer);
             AC_LOG("--- SCREEN dump %d ---\n", dump_n);
-            /* Raw RGBA at the icon grid slots: slot (c,r), c=0..4, r=0..2.
-             * Grid: LCD x0=271+30*c, y0=118+24*r, 30x24 px per slot.
-             * Print all 4 bytes to resolve framebuffer byte order. */
+            /* TEMP-DIAG: full-screen coarse color scan (step 20 LCD px).
+             * Bytes are A,B,G,R; true RGB = (b[3], b[2], b[1]). */
             {
-                AC_LOG("ref winbody (300,200):");
-                for (int k = 0; k < 4; k++) {
-                    int ly = 200, lx = 300;
-                    int bx = fw - 1 - ly, by = fh - 1 - lx;
-                    const u8* p = s_cap_linear + (bx * fw + by) * 4;
-                    AC_LOG(" %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
-                }
-                AC_LOG("\n");
-                AC_LOG("ref winleft (256,130):");
-                for (int k = 0; k < 4; k++) {
-                    int ly = 130, lx = 256;
-                    int bx = fw - 1 - ly, by = fh - 1 - lx;
-                    const u8* p = s_cap_linear + (bx * fw + by) * 4;
-                    AC_LOG(" %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
-                }
-                AC_LOG("\n");
-                AC_LOG("ref titlebar (300,75):");
-                for (int k = 0; k < 4; k++) {
-                    int ly = 75, lx = 300;
-                    int bx = fw - 1 - ly, by = fh - 1 - lx;
-                    const u8* p = s_cap_linear + (bx * fw + by) * 4;
-                    AC_LOG(" %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
-                }
-                AC_LOG("\n");
-                AC_LOG("ref outside (150,130):");
-                for (int k = 0; k < 4; k++) {
-                    int ly = 130, lx = 150;
-                    int bx = fw - 1 - ly, by = fh - 1 - lx;
-                    const u8* p = s_cap_linear + (bx * fw + by) * 4;
-                    AC_LOG(" %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
-                }
-                AC_LOG("\n");
-                for (int r = 0; r < 3; r++) {
-                    for (int c = 0; c < 5; c++) {
-                        int lx0 = 271 + 30*c, ly0 = 118 + 24*r;
-                        AC_LOG("slot %d,%d:", c, r);
-                        for (int dy = 2; dy < 24; dy += 5) {
-                            int ly = ly0 + dy, lx = lx0 + 14;
-                            int bx = fw - 1 - ly, by = fh - 1 - lx;
-                            const u8* p = s_cap_linear + (bx * fw + by) * 4;
-                            AC_LOG(" %02x%02x%02x%02x", p[0], p[1], p[2], p[3]);
-                        }
-                        AC_LOG("\n");
+                static const char cls[] = "RBGY#X+.";
+                AC_LOG("scan %dx%d:\n", 400 / 20, 240 / 20);
+                for (int ly = 0; ly < 240; ly += 20) {
+                    for (int lx = 0; lx < 400; lx += 20) {
+                        int bx = fw - 1 - ly, by = fh - 1 - lx;
+                        const u8* p = s_cap_linear + (bx * fw + by) * 4;
+                        int r = p[3], g = p[2], b = p[1], a = p[0];
+                        char c = '.';
+                        if (a < 128) c = '.';
+                        else if (r > 190 && g > 150 && b < 170) c = 'R';
+                        else if (r < 170 && g > 190 && b < 170) c = 'G';
+                        else if (r < 170 && g < 170 && b > 190) c = 'B';
+                        else if (r > 200 && g > 200 && b < 150) c = 'Y';
+                        else if (r > 190 && g > 190 && b > 190) c = '#';
+                        else if (r < 70 && g < 70 && b < 70) c = 'X';
+                        else if (r + g + b > 320) c = '+';
+                        else c = '-';
+                        AC_LOG("%c", c);
                     }
+                    AC_LOG("\n");
                 }
             }
             /* Crop the submenu grid area: LCD x 180..400, y 60..220, 2x2/char. */

@@ -16,6 +16,12 @@
 #include "m_rcp.h"
 #include "m_lib.h"
 
+#if defined(PC_PLATFORM_3DS)
+#include "pc_3ds_keyboard.h"
+#include "pc_settings.h"
+#include "libultra/gu.h"
+#endif
+
 static u8 mED_ornament_table[] = {
     // clang-format off
     0x21, 0x3f, 0x03, 0x04, 0x05, 0x06, 0x07, 0x41,
@@ -1705,6 +1711,39 @@ static void mED_move_Play(Submenu* submenu, mSM_MenuInfo_c* menu_info) {
     mBD_Ovl_c* board_ovl;
 
     editor_ovl->command_processed = FALSE;
+#if defined(PC_PLATFORM_3DS)
+    if (editor_ovl->pc_3ds_one_shot) {
+        /* Let the panel stay visible for a short while so the player sees what
+         * they are editing, then open the system keyboard and finish. */
+        if (editor_ovl->pc_3ds_delay > 0) {
+            editor_ovl->pc_3ds_delay--;
+            mED_get_col_line_width(menu_info, editor_ovl, &editor_ovl->_22, &editor_ovl->_24, &editor_ovl->_26,
+                                   editor_ovl->cursor_idx);
+            mED_check_line_over(editor_ovl);
+            return;
+        }
+
+        editor_ovl->pc_3ds_one_shot = FALSE;
+        {
+            int cap = editor_ovl->input_length;
+            if (cap < 1) cap = mED_COLUMNS;
+            cap *= editor_ovl->max_line_no;
+            if (cap > 500) cap = 500;
+            int new_len = pc_3ds_keyboard_edit(editor_ovl->input_str, editor_ovl->now_str_len, cap,
+                                               editor_ovl->max_line_no, editor_ovl->line_width);
+            if (new_len >= 0) {
+                editor_ovl->now_str_len = new_len;
+                editor_ovl->cursor_idx = new_len;
+                if (new_len < cap) editor_ovl->input_str[new_len] = CHAR_SPACE;
+            }
+        }
+        mED_end_edit_func(submenu, menu_info);
+        mED_get_col_line_width(menu_info, editor_ovl, &editor_ovl->_22, &editor_ovl->_24, &editor_ovl->_26,
+                               editor_ovl->cursor_idx);
+        mED_check_line_over(editor_ovl);
+        return;
+    }
+#endif
     if (submenu->overlay->address_ovl != NULL &&
         submenu->overlay->menu_info[mSM_OVL_ADDRESS].next_proc_status == mSM_OVL_PROC_WAIT) {
         editor_ovl->stick_area = mED_STICK_AREA_CENTER;
@@ -2482,6 +2521,40 @@ static void mED_editor_ovl_draw(Submenu* submenu, GAME* game) {
     Submenu_Overlay_c* overlay = submenu->overlay;
     mSM_MenuInfo_c* menu_info = &overlay->menu_info[mSM_OVL_EDITOR];
 
+#if defined(PC_PLATFORM_3DS)
+    /* 3DS system keyboard is in charge: hide the in-game keyboard overlay and
+     * scale up the underlying panel so it fills the freed space on the bottom
+     * (touch) screen while the editor is up. */
+    if (overlay->editor_ovl != NULL && overlay->editor_ovl->pc_3ds_one_shot) {
+        GRAPH* graph = game->graph;
+        Mtx* zoom = GRAPH_ALLOC_TYPE(graph, Mtx, 1);
+        mSM_MenuInfo_c* pre_menu = &overlay->menu_info[menu_info->pre_menu_type];
+        f32 px = pre_menu->position[0] + 160.0f;
+        f32 py = -pre_menu->position[1] + 110.0f;
+        f32 scale = 1.35f;
+        f32 cx = (px - 160.0f) * mFont_SCALE_F;
+        f32 cy = (120.0f - py) * mFont_SCALE_F;
+
+        guOrtho(zoom,
+                cx - 160.0f * mFont_SCALE_F / scale,
+                cx + 160.0f * mFont_SCALE_F / scale,
+                cy - 120.0f * mFont_SCALE_F / scale,
+                cy + 120.0f * mFont_SCALE_F / scale,
+                -800.0f, 800.0f, 1.0f);
+
+        OPEN_POLY_OPA_DISP(graph);
+        gSPMatrix(POLY_OPA_DISP++, zoom, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
+        CLOSE_POLY_OPA_DISP(graph);
+
+        (*menu_info->pre_draw_func)(submenu, game);
+
+        OPEN_POLY_OPA_DISP(graph);
+        gSPMatrix(POLY_OPA_DISP++, overlay->projection_matrix, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
+        CLOSE_POLY_OPA_DISP(graph);
+        return;
+    }
+#endif
+
     (*menu_info->pre_draw_func)(submenu, game);
     mED_set_dl(submenu, menu_info, game);
 
@@ -2541,6 +2614,15 @@ extern void mED_editor_ovl_construct(Submenu* submenu) {
     }
 
     mED_init(submenu, menu_info);
+#if defined(PC_PLATFORM_3DS)
+    if (pc_3ds_keyboard_enabled()) {
+        /* Defer the system keyboard: first let the submenu move in and show the
+         * panel (letter/notice/name being edited) so the player knows the
+         * context. pc_3ds_delay counts down in mED_move_Play before swkbd opens. */
+        overlay->editor_ovl->pc_3ds_one_shot = TRUE;
+        overlay->editor_ovl->pc_3ds_delay = 45;
+    }
+#endif
     mED_editor_ovl_init(submenu);
     mED_editor_ovl_set_proc(submenu);
     submenu->overlay->editor_ovl->end_code_draw = &mED_endCode_draw;

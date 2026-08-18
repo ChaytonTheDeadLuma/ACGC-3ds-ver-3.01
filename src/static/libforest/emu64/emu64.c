@@ -3119,11 +3119,12 @@ void emu64::draw_rectangle(Gtexrect2* texrect) {
         if (dbg_n < 4000 && tile >= 0 && tile < NUM_TILES &&
             this->texture_info[tile].width == 32 && this->texture_info[tile].height == 32 &&
             this->texture_info[tile].format == G_IM_FMT_CI) {
-            pc_plat_diag("ICONRECT tile=%d x0=%.3f y0=%.3f x1=%.3f y1=%.3f "
-                         "tex=%p tlut=%d\n",
-                         tile, x0, y0, x1, y1,
+            pc_plat_diag("ICONRECT tile=%d x0=%.3f y0=%.3f x1=%.3f y1=%.3f s=%.2f..%.2f t=%.2f..%.2f "
+                         "tex=%p tlut=%d fmt=%d\n",
+                         tile, x0, y0, x1, y1, s0, s1, t0, t1,
                          (void*)this->texture_info[tile].img_addr,
-                         this->texture_info[tile].tlut_name);
+                         this->texture_info[tile].tlut_name,
+                         this->texture_info[tile].format);
             dbg_n++;
         }
     }

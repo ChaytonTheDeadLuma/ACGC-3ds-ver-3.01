@@ -8,8 +8,14 @@
 # Usage:
 #   ./build_3ds.sh
 #
-# Output (in pc/build3ds/bin): AnimalCrossing.elf and, if the SMDH/3dsx tools ran,
-# AnimalCrossing.3dsx for the Homebrew Launcher.
+# Output (in pc/build3ds/bin): AnimalCrossing.elf, AnimalCrossing.3dsx (Homebrew
+# Launcher) and, if makerom + bannertool are available, AnimalCrossing.cia.
+#
+# The .cia needs two tools devkitPro does not ship. Get prebuilt binaries and
+# drop them somewhere on PATH (or into $DEVKITPRO/tools/bin/):
+#   makerom    - https://github.com/3DSGuy/Project_CTR/releases
+#   bannertool - https://github.com/carstene1ns/3ds-bannertool/releases
+# Without them the build succeeds but only produces the .elf + .3dsx.
 #
 # NOTE: this is bring-up scaffolding. Until the PC_PLATFORM_3DS backend lands
 # (see 3ds/PORTING.md, tasks 4-5) configuring/linking will surface the desktop-only
@@ -77,5 +83,11 @@ echo ""
 echo "=== Build complete! ==="
 echo "  ELF:  $BIN_DIR/AnimalCrossing.elf"
 echo "  3DSX: $BIN_DIR/AnimalCrossing.3dsx   (run in Azahar, or via Homebrew Launcher)"
+if command -v makerom &>/dev/null && command -v bannertool &>/dev/null; then
+    echo "  CIA:  $BIN_DIR/AnimalCrossing.cia   (installable via FBI/emulator)"
+else
+    echo "  CIA:  skipped — makerom and/or bannertool not found."
+    echo "        (see the header of this script for where to get them)"
+fi
 echo ""
 echo "Disc-image / romfs layout for the game data comes later — see 3ds/PORTING.md."

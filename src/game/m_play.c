@@ -42,6 +42,7 @@
 #ifdef TARGET_PC
 #include "pc_diag.h"
 #include "pc_platform.h"
+#include "pc_3ds_submenu.h"
 #endif
 
 #define Game_play_HYRAL_SIZE 0x3E800 // 256,000 bytes
@@ -755,6 +756,16 @@ static int makeBumpTexture(GAME_PLAY* play, GRAPH* graph1, GRAPH* graph2) {
     }
 
     if (play->submenu.mode == mSM_MODE_PRERENDER_DONE) {
+#ifdef PC_PLATFORM_3DS
+        /* 3DS port: the inventory submenu is routed to the bottom (touch)
+         * screen, where the platform already draws its own RGB colour-bar
+         * backdrop. Skip the prbuf fullscreen blit here so the old frozen
+         * frame (prbuf) never covers it — the frozen world stays on the top
+         * via the platform's world_bg_capture/world_bg_draw_top instead. */
+        if (pc_3ds_submenu_on_bottom()) {
+            return 1;
+        }
+#endif
         poly = NOW_POLY_OPA_DISP;
 
 #ifdef TARGET_PC
@@ -858,8 +869,20 @@ static void Game_play_draw(GAME_PLAY* play) {
 
         if ((makeBumpTexture(play, graph, graph) == 1) && ((GETREG(HREG, 80) != 10) || (GETREG(HREG, 89) != 0))) {
             PC_DIAG(3, "Game_play_draw: bump done, drawing\n");
+#ifdef PC_PLATFORM_3DS
+            /* 3DS port: the submenu is routed to the bottom (touch) screen, so
+             * the frozen world drawn here would sit behind it there. Skip it
+             * while the submenu is open — the bottom shows just the submenu UI
+             * over the platform's pattern background (pc_plat_frame_begin), and
+             * the top keeps the world via the platform's frozen capture. */
+            if (play->submenu.process_status == mSM_PROCESS_WAIT) {
+                watch_my_step_draw(play);
+                banti_draw(play);
+            }
+#else
             watch_my_step_draw(play);
             banti_draw(play);
+#endif
             mSM_submenu_draw(&play->submenu, (GAME*)play);
         }
     }

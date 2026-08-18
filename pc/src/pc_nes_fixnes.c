@@ -31,12 +31,17 @@
 #undef BUTTON_LEFT
 #undef BUTTON_RIGHT
 
-/* Now include GL via SDL2 (avoid pc_platform.h which pulls in game types.h) */
+/* Now include GL via SDL2 (avoid pc_platform.h which pulls in game types.h).
+ * The 3DS port has no SDL/OpenGL — the framebuffer is rendered by the game's
+ * own famicom_draw() GX quad (see famicom.cpp), so all GL code is gated out. */
+#ifndef PC_PLATFORM_3DS
 #include <SDL2/SDL.h>
 #include <glad/gl.h>
+#endif
 #include "fm2play.h"
 #include "audio.h"
 
+#ifndef PC_PLATFORM_3DS
 /* From pc_gx.c — restore game's GL state after NES emulation */
 extern void pc_gx_restore_after_nes(void);
 
@@ -44,6 +49,7 @@ extern void pc_gx_restore_after_nes(void);
 extern int g_pc_window_w;
 extern int g_pc_window_h;
 extern int pc_settings_get_nes_aspect(void);
+#endif
 
 /* ======================================================================
  * Global variables required by fixNES modules (normally in main.c)
@@ -87,15 +93,18 @@ extern uint8_t inValReads[8];
 extern void AIInitDMA(uint32_t addr, uint32_t size);
 
 /* ======================================================================
- * GL rendering state
+ * GL rendering state (desktop only — 3DS renders via famicom_draw's GX quad)
  * ====================================================================== */
+#ifndef PC_PLATFORM_3DS
 static GLuint fixnes_shader = 0;
 static GLuint fixnes_vao = 0;
 static GLuint fixnes_vbo = 0;
 static GLuint fixnes_texture = 0;
 static GLint fixnes_tex_uniform = -1;
+#endif
 static int fixnes_initialized = 0;
 
+#ifndef PC_PLATFORM_3DS
 static GLuint fixnes_compile_shader(GLenum type, const char *src) {
     GLuint s = glCreateShader(type);
     glShaderSource(s, 1, &src, NULL);
@@ -161,6 +170,7 @@ static void fixnes_init_gl(void) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
+#endif /* !PC_PLATFORM_3DS */
 
 /* ======================================================================
  * Audio buffer capture — convert fixNES APU output to stereo s16 for
@@ -371,11 +381,18 @@ void pc_fixnes_cleanup(void) {
 
     fixnes_initialized = 0;
 
+#ifndef PC_PLATFORM_3DS
     /* Restore game's GL state — NES emulator used its own shader/VAO */
     pc_gx_restore_after_nes();
+#endif
 }
 
 void pc_fixnes_render_frame(uint16_t *fb) {
+#ifdef PC_PLATFORM_3DS
+    /* No GL on 3DS — the frame is copied into the game's result_bufp and
+     * rendered by famicom_draw()'s GX quad instead (see famicom.cpp). */
+    (void)fb;
+#else
     if (!fixnes_shader) fixnes_init_gl();
 
     /* Upload framebuffer — fixNES outputs RGB565 with COL_TEX_BSWAP
@@ -421,4 +438,5 @@ void pc_fixnes_render_frame(uint16_t *fb) {
     glBindVertexArray(0);
 
     glViewport(0, 0, win_w, win_h);
+#endif
 }

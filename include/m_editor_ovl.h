@@ -131,6 +131,10 @@ struct editor_ovl_s {
   mED_ENDCODE_DRAW_PROC end_code_draw;
   mED_CURSOL_DRAW_PROC cursol_draw;
   u8 _34;
+#if defined(PC_PLATFORM_3DS)
+  u8 pc_3ds_one_shot; /* swkbd has captured the text; end editing on next play */
+  s16 pc_3ds_delay;   /* frames to keep the panel visible before opening swkbd */
+#endif
 };
 
 extern void mED_editor_ovl_set_proc(Submenu* submenu);

@@ -42,6 +42,21 @@ int GXSetZTexture(void) { return 0; }
 int GXSetTevSwapMode(void) { return 0; }
 int GXSetTevSwapModeTable(void) { return 0; }
 int GXSetTevDirect(void) { return 0; }
+
+/* --- NES emulator (Famicom/ks_nes_draw.cpp) GX calls. The NES framebuffer is
+ * rendered through the game's famicom_draw() quad (which uses the real GX
+ * backend), so these ks_nes_draw-only calls are inert. */
+extern void GXPosition3f32(float x, float y, float z);
+extern void GXTexCoord2f32(float s, float t);
+void GXPosition2s16(short x, short y) { GXPosition3f32(x, y, 0.0f); }
+void GXTexCoord2u16(unsigned short s, unsigned short t) { GXTexCoord2f32((float)s, (float)t); }
+int GXSetChanCtrl(void) { return 0; }
+int GXSetIndTexMtx(void) { return 0; }
+int GXSetIndTexOrder(void) { return 0; }
+int GXSetTevIndirect(void) { return 0; }
+int GXSetTexCoordBias(void) { return 0; }
+int GXSetTexCoordGen(void) { return 0; }
+int GXSetTexCoordScaleManually(void) { return 0; }
 /* PAD: implemented in pc_3ds_pad.c */
 int pc_audio_update_volumes(void) { return 0; }
 int pc_crash_get_addr(void) { return 0; }

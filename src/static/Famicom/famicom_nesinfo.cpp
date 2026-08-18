@@ -1,6 +1,6 @@
 #include "Famicom/famicomPriv.h"
 
-#if defined(TARGET_PC) && !defined(PC_PLATFORM_3DS)
+#ifdef TARGET_PC
 extern "C" void pc_fixnes_write_wram(unsigned int ofs, const unsigned char* data, unsigned int size);
 #endif
 
@@ -483,7 +483,7 @@ static void update_highscore_raw(unsigned int ofs, unsigned int size, u8* initia
             // The high score in WRAM has been reset to its default value.
             OSReport("WRAMのハイスコアが初期値になりました\n");
             memcpy(current_score_p, high_score, size);
-#if defined(TARGET_PC) && !defined(PC_PLATFORM_3DS)
+#ifdef TARGET_PC
             /* Also write to fixNES Main_Mem so the NES game displays saved
              * scores. The sp->wram write above keeps the mirror consistent
              * so the next forward sync (Main_Mem→sp->wram) won't clobber. */

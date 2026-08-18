@@ -40,6 +40,19 @@ unsigned pc_plat_heap_free_bytes(void);    /* free newlib malloc heap, bytes */
  * "sdmc:/.../file.iso" into out_path; returns 1 on success. */
 int pc_plat_find_disc_image(char* out_path, int out_sz);
 
+/* --- NES ROM discovery (sdmc directory scan via the FS service) ---
+ * Same problem as disc discovery: newlib opendir() can't list sdmc:/, so the
+ * game's Famicom module (famicom.cpp pc_nes_rom_scan) calls these instead of
+ * opendir("nes_roms"). Scans /nes_roms, /3ds/nes_roms, /3ds/acgc/nes_roms and
+ * /rom/nes_roms for *.nes (case-insensitive) and returns a heap array of
+ * strdup'd filenames (just the file name, no directory prefix). The caller
+ * frees each string and the array with pc_plat_nes_rom_free(). */
+int  pc_plat_nes_rom_scan(char*** out_names);
+void pc_plat_nes_rom_free(char** names, int count);
+/* Create sdmc:/save/card_a and sdmc:/save/card_b (ignoring errors) so the
+ * Famicom module can persist NES save data there. */
+void pc_plat_ensure_nes_save_dir(void);
+
 /* --- Graphics frame (citro3d) --- */
 void pc_plat_gfx_init(void);
 void pc_plat_gfx_shutdown(void);
@@ -50,6 +63,9 @@ void pc_plat_wait_vblank(void);    /* block until next vblank (60 Hz retrace) */
  * 1 = bottom (320x240). Applies from the next frame_begin onward. */
 void pc_plat_set_screen(int use_bottom);
 int  pc_plat_screen_is_bottom(void);
+/* Manual screen preference (the ZL+ZR / L+R+SELECT debug toggle). The frame
+ * begin routing respects this whenever no submenu is routed to the bottom. */
+extern int g_pc_3ds_manual_bottom;
 /* Widescreen aspect-correction factor for the active screen:
  * gc_aspect / screen_aspect = (640/480) / (screen_w/screen_h).  0.8 on the
  * 5:3 top screen (400x240), 1.0 on the 4:3 bottom screen (320x240).  The GX
@@ -256,6 +272,15 @@ void   pc_plat_efb_capture_cleanup(void);
 
 /* Write a trace line into the same sdmc:/ac_debug_log.txt used by AC_LOG. */
 void   pc_plat_diag(const char* fmt, ...);
+
+/* --- System keyboard (swkbd) -----------------------------------------------
+ * Game-facing TUs (which see the decomp's u8/u64 etc.) call this instead of
+ * touching libctru's <3ds.h> directly. Shows the 3DS touchscreen keyboard,
+ * prefilled with `prefill` (UTF-8). On confirm, writes the typed UTF-8 into
+ * `out` (NUL-terminated, at most out_size-1 bytes) and returns 1; returns 0 if
+ * the user cancelled. max_len limits the field size (swkbd caps at 500). */
+int    pc_plat_swkbd_input(const char* prefill, int max_len, int multiline,
+                           char* out, int out_size);
 
 #ifdef __cplusplus
 }

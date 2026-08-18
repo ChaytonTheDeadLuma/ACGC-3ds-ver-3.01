@@ -28,6 +28,7 @@ option(PC_3DS_NO_DEBUG_TEXT "Disable debug text on 3DS bottom screen and perf.tx
 option(PC_3DS_DEBUG_INFO "Build 3DS target with -g for gdb (Azahar stub) source-level debugging (3DS only). Game code still compiles at PC_3DS_GAME_OPT (default -O1)." OFF)
 option(PC_TEV_AUDIT "Log TEV stage-count distribution on drawn geometry (3DS/PICA200 port feasibility)" OFF)
 option(PC_PLATFORM_3DS "Build for Nintendo 3DS (devkitARM + citro3d) instead of SDL2/OpenGL" OFF)
+option(PC_3DS_CIA "Package an installable .cia alongside the .3dsx (requires makerom + bannertool on PATH or in \$DEVKITPRO/tools/bin)" ON)
 
 # Optimization level for the game/decomp sources on 3DS only. These are
 # K&R-era sources relying on UB (see note above on -fno-* flags); -O1 is the
@@ -72,6 +73,8 @@ endif()
 
 if(PC_PLATFORM_3DS)
     add_compile_definitions(PC_PLATFORM_3DS)
+    # Touchscreen acts as the mouse pointer for menu/design interfaces.
+    add_compile_definitions(MOUSE_INPUT)
     message(STATUS "PC_PLATFORM_3DS enabled: targeting Nintendo 3DS (libctru/citro3d). "
                    "SDL2/OpenGL backend disabled. (Port in progress — see 3ds/PORTING.md.)")
     if(PC_3DS_DEBUG_INFO)
@@ -340,17 +343,15 @@ list(FILTER GAME_CXX_SOURCES EXCLUDE REGEX ".*/MSL_C\\.PPCEABI\\.bare\\.H/.*")
 list(FILTER GAME_CXX_SOURCES EXCLUDE REGEX ".*/Famicom/.*")
 
 # Re-include Famicom files (PPC asm guarded out with #ifndef TARGET_PC).
-# Desktop uses the in-game NES emulator (ks_nes + fixNES wrapper). The 3DS
-# port leaves it excluded (0.8.2 behavior): the emulator isn't ported yet
-# and the files need desktop-only GX/OS symbols.
-if(NOT PC_PLATFORM_3DS)
+# Both platforms use the in-game NES emulator: ks_nes provides the game-side
+# state/high-score structures and fixNES (pc/src/pc_nes_fixnes.c) does the
+# actual emulation on desktop AND the 3DS port.
 list(APPEND GAME_CXX_SOURCES
     ${DECOMP_ROOT}/src/static/Famicom/famicom.cpp
     ${DECOMP_ROOT}/src/static/Famicom/famicom_nesinfo.cpp
     ${DECOMP_ROOT}/src/static/Famicom/ks_nes_core.cpp
     ${DECOMP_ROOT}/src/static/Famicom/ks_nes_draw.cpp
 )
-endif()
 
 # Exclude emu64_print.cpp (it's #included directly from emu64.c, not a standalone file)
 list(FILTER GAME_CXX_SOURCES EXCLUDE REGEX ".*/emu64_print\\.cpp$")
@@ -373,9 +374,9 @@ set(PC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_platform.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_overlay.c   # free-screen mod API
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_ui.c        # immediate-mode UI toolkit
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_map.c       # game save/field -> plain-C bridge
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_inventory.c # game inventory -> plain-C bridge
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_ovl_demo.c  # example overlay mod
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_submenu.c   # game submenu state -> render routing bridge
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_keyboard.c  # 3DS system keyboard (swkbd)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_stubs.c
     # Platform-neutral pc_*.c folded back in as they're ported (see 3ds/PORTING.md):
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_os.c          # Dolphin OS: memory arena, timing
@@ -385,6 +386,7 @@ set(PC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_stubs.c       # misc C stubs
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_stubs_cpp.cpp # misc C++ stubs
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_save_bswap.c  # save byteswap
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_mouse.c       # touchscreen == mouse (submenu/design UI)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_disc.c        # disc image access
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_dvd.c         # DVD/file I/O
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_assets.c      # baked assets
@@ -404,6 +406,7 @@ set(PC_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_gx_stubs.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_pad.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/3ds/pc_3ds_audio.c     # GC AI -> 3DS NDSP
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_nes_fixnes.c        # fixNES wrapper (GL gated out on 3DS)
 )
 else()
 set(PC_SOURCES
@@ -680,9 +683,11 @@ set_target_properties(ac_pc PROPERTIES
 )
 
 # 3DS: turn the linked ELF into a Homebrew Launcher .3dsx (runnable in Azahar / on
-# hardware). A .cia/romfs packaging step comes later (see 3ds/PORTING.md).
-# The .3dsx gets an SMDH metadata header (icon + title/description/author) built
-# from 3ds/Logov2.png so it shows a logo in Homebrew Launcher / Azahar.
+# hardware) and, when makerom + bannertool are available, an installable .cia.
+# The .3dsx / .cia get an SMDH metadata header (icon + title/description/author)
+# built from 3ds/Logov2.png so they show a logo in Homebrew Launcher / Azahar.
+# The .cia banner (top-screen image in the Home menu) uses 3ds/banner.png, which
+# is the normal logo scaled for the 256x128 banner slot.
 if(PC_PLATFORM_3DS)
     add_custom_command(TARGET ac_pc POST_BUILD
         COMMAND "$ENV{DEVKITPRO}/tools/bin/smdhtool"
@@ -699,6 +704,51 @@ if(PC_PLATFORM_3DS)
         COMMENT "Creating AnimalCrossing.smdh + AnimalCrossing.3dsx"
         VERBATIM
     )
+
+    # makerom / bannertool are not shipped by devkitPro — look for them on PATH
+    # or in $DEVKITPRO/tools/bin (drop prebuilt binaries there).
+    if(PC_3DS_CIA)
+        set(_ctr_paths "$ENV{DEVKITPRO}/tools/bin")
+        find_program(PC_3DS_BANNERTOOL bannertool PATHS "${_ctr_paths}")
+        find_program(PC_3DS_MAKEROM makerom PATHS "${_ctr_paths}")
+
+        if(PC_3DS_BANNERTOOL AND PC_3DS_MAKEROM)
+            add_custom_command(TARGET ac_pc POST_BUILD
+                COMMAND "${PC_3DS_BANNERTOOL}" makebanner
+                        -i "${CMAKE_CURRENT_SOURCE_DIR}/../3ds/banner.png"
+                        -a "${CMAKE_CURRENT_SOURCE_DIR}/../3ds/banner.wav"
+                        -o "${CMAKE_BINARY_DIR}/bin/AnimalCrossing.bnr"
+                COMMAND "${PC_3DS_MAKEROM}" -f cia
+                        -o "${CMAKE_BINARY_DIR}/bin/AnimalCrossing.cia"
+                        -rsf "${CMAKE_CURRENT_SOURCE_DIR}/../3ds/AnimalCrossing.rsf"
+                        -target t
+                        -exefslogo
+                        -elf "$<TARGET_FILE:ac_pc>"
+                        -icon "${CMAKE_BINARY_DIR}/bin/AnimalCrossing.smdh"
+                        -banner "${CMAKE_BINARY_DIR}/bin/AnimalCrossing.bnr"
+                COMMENT "Creating AnimalCrossing.cia"
+                VERBATIM
+            )
+        else()
+            set(_cia_missing "")
+            if(NOT PC_3DS_MAKEROM)
+                string(APPEND _cia_missing "makerom")
+            endif()
+            if(NOT PC_3DS_BANNERTOOL)
+                if(_cia_missing)
+                    string(APPEND _cia_missing " and ")
+                endif()
+                string(APPEND _cia_missing "bannertool")
+            endif()
+            message(WARNING
+                "PC_3DS_CIA is ON but ${_cia_missing} could not be found. Skipping "
+                "the .cia (the .3dsx is still built).\n"
+                "  Get makerom and bannertool from the Project_CTR / bannertool "
+                "releases and either add them to PATH or copy them into "
+                "$ENV{DEVKITPRO}/tools/bin/.")
+            unset(_cia_missing)
+        endif()
+    endif()
 endif()
 
 # Copy shader files to output directory (loaded at runtime, with embedded fallback)

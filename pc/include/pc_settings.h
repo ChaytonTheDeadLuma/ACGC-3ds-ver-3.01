@@ -28,6 +28,9 @@ typedef struct {
     int acre_render;      /* 0=full 3x3 (9 acres), 1=center+NSEW (5), 2=current acre only (1) */
     int disable_resetti;  /* 0=normal (Resetti appears on reset), 1=disable reset penalty */
     int nes_aspect;       /* NES emulator aspect: 0=fullscreen stretch, 1=4:3 pillarbox (default) */
+    int pc_3ds_keyboard;  /* 0=off, 1=use 3DS system keyboard (swkbd) for editor input */
+    int pc_3ds_submenu_mode; /* 3DS: which submenus route to the bottom/touch screen. 0=minimal (inventory only), 1=full (all mouse-capable), 2=none */
+    int pc_3ds_touchscreen;  /* 3DS: 0=off, 1=use the touchscreen as the mouse pointer */
 } PCSettings;
 
 extern PCSettings g_pc_settings;

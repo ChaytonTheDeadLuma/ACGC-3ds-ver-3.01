@@ -22,6 +22,9 @@ enum {
     ITEM_RESETTI,
     ITEM_NES_ASPECT,
     ITEM_MASTER_VOLUME,
+    ITEM_3DS_KEYBOARD,
+    ITEM_3DS_SUBMENU_MODE,
+    ITEM_3DS_TOUCHSCREEN,
 };
 
 /* Per-item static metadata. restart=1 appends " *" and folds into the
@@ -50,6 +53,12 @@ static const Item tab_audio_items[] = {
     { "Master volume", ITEM_MASTER_VOLUME, 0 },
 };
 
+static const Item tab_3ds_items[] = {
+    { "Keyboard",          ITEM_3DS_KEYBOARD,     0 },
+    { "Submenu placement", ITEM_3DS_SUBMENU_MODE, 0 },
+    { "Touchscreen mouse", ITEM_3DS_TOUCHSCREEN,  0 },
+};
+
 typedef struct {
     const char* name;
     const Item* items;
@@ -61,6 +70,9 @@ static const Tab s_tabs[] = {
     { "Video",    TAB_ITEMS(tab_video_items) },
     { "Audio",    TAB_ITEMS(tab_audio_items) },
     { "Gameplay", TAB_ITEMS(tab_gameplay_items) },
+#ifdef PC_PLATFORM_3DS
+    { "3DS",      TAB_ITEMS(tab_3ds_items) },
+#endif
 };
 #define TAB_COUNT ((int)(sizeof(s_tabs) / sizeof(s_tabs[0])))
 
@@ -110,6 +122,12 @@ static void recompute_dirty(void) {
         (s_pending.disable_resetti  != g_pc_settings.disable_resetti) ||
         (s_pending.nes_aspect       != g_pc_settings.nes_aspect) ||
         (s_pending.master_volume    != g_pc_settings.master_volume);
+#ifdef PC_PLATFORM_3DS
+    s_pending_dirty = s_pending_dirty ||
+        (s_pending.pc_3ds_keyboard != g_pc_settings.pc_3ds_keyboard) ||
+        (s_pending.pc_3ds_submenu_mode != g_pc_settings.pc_3ds_submenu_mode) ||
+        (s_pending.pc_3ds_touchscreen != g_pc_settings.pc_3ds_touchscreen);
+#endif
 }
 
 static void snapshot(void) {
@@ -166,6 +184,18 @@ static void item_cycle(int id, int dir) {
             if (v > 100) v = 100;
             s_pending.master_volume = v;
         } break;
+#ifdef PC_PLATFORM_3DS
+        case ITEM_3DS_KEYBOARD:
+            s_pending.pc_3ds_keyboard = !s_pending.pc_3ds_keyboard;
+            break;
+        case ITEM_3DS_SUBMENU_MODE: {
+            int v = s_pending.pc_3ds_submenu_mode + (dir > 0 ? 1 : 2);
+            s_pending.pc_3ds_submenu_mode = v % 3;
+        } break;
+        case ITEM_3DS_TOUCHSCREEN:
+            s_pending.pc_3ds_touchscreen = !s_pending.pc_3ds_touchscreen;
+            break;
+#endif
     }
     recompute_dirty();
 }
@@ -208,6 +238,20 @@ static void item_format(int id, char* buf, size_t n) {
         case ITEM_MASTER_VOLUME:
             snprintf(buf, n, "< %d%% >", s_pending.master_volume);
             break;
+#ifdef PC_PLATFORM_3DS
+        case ITEM_3DS_KEYBOARD:
+            snprintf(buf, n, "%s", s_pending.pc_3ds_keyboard ? "< On >" : "< Off >");
+            break;
+        case ITEM_3DS_SUBMENU_MODE:
+            snprintf(buf, n, "%s",
+                s_pending.pc_3ds_submenu_mode == 0 ? "< Minimal >" :
+                s_pending.pc_3ds_submenu_mode == 1 ? "< Full >" :
+                                                     "< None >");
+            break;
+        case ITEM_3DS_TOUCHSCREEN:
+            snprintf(buf, n, "%s", s_pending.pc_3ds_touchscreen ? "< On >" : "< Off >");
+            break;
+#endif
         default:
             buf[0] = '\0';
             break;
@@ -226,6 +270,11 @@ static int item_changed(int id) {
         case ITEM_RESETTI:    return s_pending.disable_resetti  != g_pc_settings.disable_resetti;
         case ITEM_NES_ASPECT:    return s_pending.nes_aspect    != g_pc_settings.nes_aspect;
         case ITEM_MASTER_VOLUME: return s_pending.master_volume != g_pc_settings.master_volume;
+#ifdef PC_PLATFORM_3DS
+        case ITEM_3DS_KEYBOARD: return s_pending.pc_3ds_keyboard != g_pc_settings.pc_3ds_keyboard;
+        case ITEM_3DS_SUBMENU_MODE: return s_pending.pc_3ds_submenu_mode != g_pc_settings.pc_3ds_submenu_mode;
+        case ITEM_3DS_TOUCHSCREEN: return s_pending.pc_3ds_touchscreen != g_pc_settings.pc_3ds_touchscreen;
+#endif
     }
     return 0;
 }

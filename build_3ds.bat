@@ -6,7 +6,10 @@ REM   1. Install devkitPro from https://devkitpro.org/wiki/Getting_Started
 REM   2. Open "devkitPro MSYS2" shell OR a Command Prompt with devkitPro in PATH
 REM   3. Run: build_3ds.bat
 REM
-REM Output (in pc\build3ds\bin): AnimalCrossing.elf and AnimalCrossing.3dsx
+REM Output (in pc\build3ds\bin): AnimalCrossing.elf, AnimalCrossing.3dsx and,
+REM if makerom + bannertool are found, AnimalCrossing.cia (installable via FBI).
+REM Those two tools are not shipped by devkitPro — put prebuilt binaries on your
+REM PATH or copy them into %DEVKITPRO%\tools\bin\.
 
 setlocal enabledelayedexpansion
 
@@ -59,7 +62,9 @@ echo.
 echo === Build complete! ===
 echo   ELF:  %BIN_DIR%\AnimalCrossing.elf
 echo   3DSX: %BIN_DIR%\AnimalCrossing.3dsx
+where makerom >nul 2>&1 && where bannertool >nul 2>&1 && echo   CIA:  %BIN_DIR%\AnimalCrossing.cia   (installable via FBI/emulator)
+where makerom >nul 2>&1 && where bannertool >nul 2>&1 || echo   CIA:  skipped - makerom and/or bannertool not found (see header of this script)
 echo.
-echo Run in Azahar emulator or on real hardware via Homebrew Launcher.
+echo Run in Azahar emulator or on real hardware via Homebrew Launcher / FBI.
 echo.
 pause

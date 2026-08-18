@@ -25,6 +25,9 @@ PCSettings g_pc_settings = {
     .acre_render   = 1,    /* center+NSEW (5 acres) */
     .disable_resetti = 0,
     .nes_aspect = 1,
+    .pc_3ds_keyboard = 0,
+    .pc_3ds_submenu_mode = 0,
+    .pc_3ds_touchscreen = 1,
 };
 
 static const char* SETTINGS_FILE = "settings.ini";
@@ -86,6 +89,16 @@ static const char* DEFAULT_SETTINGS =
     "\n"
     "# NES emulator aspect ratio: 0 = stretch to fullscreen, 1 = 4:3 pillarbox\n"
     "nes_aspect = 1\n"
+    "\n"
+    "[3DS]\n"
+    "# Use the 3DS system touchscreen keyboard instead of the in-game keyboard: 0 = off, 1 = on\n"
+    "3ds_keyboard = 0\n"
+    "\n"
+    "# Submenu placement on the touch screen: 0 = minimal (inventory only), 1 = full (all mouse-capable), 2 = none (submenu on the top screen)\n"
+    "3ds_submenu_mode = 0\n"
+    "\n"
+    "# Use the touchscreen as the mouse pointer in menus: 0 = off, 1 = on\n"
+    "3ds_touchscreen = 1\n"
     "\n"
     "[Debug]\n"
     "# Verbose logging: 0 = off, 1 = on (log to console)\n"
@@ -158,6 +171,12 @@ static void apply_setting(const char* key, const char* value) {
         if (val == 0 || val == 1) g_pc_settings.disable_resetti = val;
     } else if (strcmp(key, "nes_aspect") == 0) {
         if (val == 0 || val == 1) g_pc_settings.nes_aspect = val;
+    } else if (strcmp(key, "3ds_keyboard") == 0) {
+        if (val == 0 || val == 1) g_pc_settings.pc_3ds_keyboard = val;
+    } else if (strcmp(key, "3ds_submenu_mode") == 0) {
+        if (val >= 0 && val <= 2) g_pc_settings.pc_3ds_submenu_mode = val;
+    } else if (strcmp(key, "3ds_touchscreen") == 0) {
+        if (val == 0 || val == 1) g_pc_settings.pc_3ds_touchscreen = val;
     }
 }
 
@@ -246,6 +265,16 @@ void pc_settings_save(void) {
     fprintf(f, "\n");
     fprintf(f, "# NES emulator aspect ratio: 0 = stretch to fullscreen, 1 = 4:3 pillarbox\n");
     fprintf(f, "nes_aspect = %d\n", g_pc_settings.nes_aspect);
+    fprintf(f, "\n");
+    fprintf(f, "[3DS]\n");
+    fprintf(f, "# Use the 3DS system touchscreen keyboard instead of the in-game keyboard: 0 = off, 1 = on\n");
+    fprintf(f, "3ds_keyboard = %d\n", g_pc_settings.pc_3ds_keyboard);
+    fprintf(f, "\n");
+    fprintf(f, "# Submenu placement on the touch screen: 0 = minimal (inventory only), 1 = full (all mouse-capable), 2 = none (submenu on the top screen)\n");
+    fprintf(f, "3ds_submenu_mode = %d\n", g_pc_settings.pc_3ds_submenu_mode);
+    fprintf(f, "\n");
+    fprintf(f, "# Use the touchscreen as the mouse pointer in menus: 0 = off, 1 = on\n");
+    fprintf(f, "3ds_touchscreen = %d\n", g_pc_settings.pc_3ds_touchscreen);
     fprintf(f, "\n");
     fprintf(f, "[Debug]\n");
     fprintf(f, "verbose = %d\n", g_pc_settings.verbose);

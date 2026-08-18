@@ -24,8 +24,23 @@ extern "C" {
     int mCD_GetThisLandSlotNo(void);
 }
 
+#ifdef PC_PLATFORM_3DS
+/* newlib opendir() cannot list sdmc:/, so the nes_roms folder scan is done by
+ * the 3DS platform layer through the FS service (see pc_3ds_backend.h). */
+extern "C" {
+    int  pc_plat_nes_rom_scan(char*** out_names);
+    void pc_plat_nes_rom_free(char** names, int count);
+    void pc_plat_ensure_nes_save_dir(void);
+}
+#endif
+
 static const char* pc_nes_save_dir(void) {
+#ifdef PC_PLATFORM_3DS
+    /* newlib's sdmc devoptab needs an absolute path to hit the SD card. */
+    return (mCD_GetThisLandSlotNo() == 1) ? "sdmc:/save/card_b" : "sdmc:/save/card_a";
+#else
     return (mCD_GetThisLandSlotNo() == 1) ? "save/card_b" : "save/card_a";
+#endif
 }
 
 static void pc_sync_bbramp_to_prgram() {
@@ -49,6 +64,11 @@ static int pc_nes_rom_cmp(const void* a, const void* b) {
 }
 
 static int pc_nes_rom_scan(char*** out_names) {
+#ifdef PC_PLATFORM_3DS
+    int count = pc_plat_nes_rom_scan(out_names);
+    if (count > 1) qsort(*out_names, count, sizeof(char*), pc_nes_rom_cmp);
+    return count;
+#else
     *out_names = nullptr;
     DIR* d = opendir(PC_NES_ROMS_DIR);
     if (d == nullptr) return 0;
@@ -68,6 +88,7 @@ static int pc_nes_rom_scan(char*** out_names) {
     if (count > 1) qsort(names, count, sizeof(char*), pc_nes_rom_cmp);
     *out_names = names;
     return count;
+#endif
 }
 
 static void pc_nes_rom_free(char** names, int count) {
@@ -1289,7 +1310,11 @@ static s32 memcard_game_load(
     }
 
     char path[512];
+#ifdef PC_PLATFORM_3DS
+    snprintf(path, sizeof(path), "sdmc:/%s/%s", PC_NES_ROMS_DIR, names[rom_idx]);
+#else
     snprintf(path, sizeof(path), "%s/%s", PC_NES_ROMS_DIR, names[rom_idx]);
+#endif
     FILE* f = fopen(path, "rb");
     if (f == nullptr) {
         pc_nes_rom_free(names, count);
@@ -2120,7 +2145,7 @@ static int SetupResIcon(const ResTIMG* img, u8* dst, size_t max_size, size_t* si
 extern int famicom_cleanup() {
     int res = FALSE;
 
-#if defined(TARGET_PC) && !defined(PC_PLATFORM_3DS)
+#ifdef TARGET_PC
     /* Sync fixNES battery RAM back to bbramp before save extraction */
     pc_sync_prgram_to_bbramp();
     pc_fixnes_cleanup();
@@ -2351,7 +2376,7 @@ static int famicom_rom_load() {
         OSReport("NES emu reset failed!!");
     }
     else {
-#if defined(TARGET_PC) && !defined(PC_PLATFORM_3DS)
+#ifdef TARGET_PC
         /* Initialize fixNES with the loaded ROM, then load battery RAM save */
         pc_fixnes_init(famicomCommon.nesromp, nesrom_buffer_size);
         pc_sync_bbramp_to_prgram();
@@ -2479,19 +2504,36 @@ static void famicom_draw() {
 
     // vertex 0
     GXPosition2s16(320 - n3, -8 - n1);
+#ifdef PC_PLATFORM_3DS
+    /* GXSetVtxAttrFmt's frac=9 scaling is a no-op on 3DS, so emit normalized UV */
+    GXTexCoord2f32(1.0f, 0.0f);
+#else
     GXTexCoord2s16(512, 0);
+#endif
     
     // vertex 1
     GXPosition2s16(320 - n3, -8 - n1 - n0);
+#ifdef PC_PLATFORM_3DS
+    GXTexCoord2f32(1.0f, 1.0f);
+#else
     GXTexCoord2s16(512, 512);
+#endif
     
     // vertex 2
     GXPosition2s16(320 - n3 - n2, -8 - n1 - n0);
+#ifdef PC_PLATFORM_3DS
+    GXTexCoord2f32(0.0f, 1.0f);
+#else
     GXTexCoord2s16(0, 512);
+#endif
 
     // vertex 3
     GXPosition2s16(320 - n3 - n2, -8 - n1);
+#ifdef PC_PLATFORM_3DS
+    GXTexCoord2f32(0.0f, 0.0f);
+#else
     GXTexCoord2s16(0, 0);
+#endif
 
     ksNesDrawEnd();
 }
@@ -2510,7 +2552,7 @@ static void ksnes_thread_kill(OSAlarm* alarm, OSContext* context) {
 }
 
 static int ksnes_thread_exec(u32 flags) {
-#if defined(TARGET_PC) && !defined(PC_PLATFORM_3DS)
+#ifdef TARGET_PC
     /* On PC, use fixNES emulator for NES rendering + audio */
     {
         /* Convert AC pad format to fixNES format.
@@ -2535,7 +2577,19 @@ static int ksnes_thread_exec(u32 flags) {
         }
         pc_fixnes_set_input(buttons);
         unsigned short* fb = pc_fixnes_frame();
+#ifdef PC_PLATFORM_3DS
+        /* 3DS: no GL — copy the fixNES 256x240 RGB565 (little-endian)
+         * framebuffer into the game's result_bufp (256x224, big-endian
+         * RGB565) so famicom_draw() renders it as a GX quad. */
+        if (famicomCommon.wp->result_bufp != nullptr) {
+            unsigned short* dst = (unsigned short*)famicomCommon.wp->result_bufp;
+            const unsigned short* src = fb + KS_NES_WIDTH * 8; /* skip top 8 overscan rows */
+            for (int px = 0; px < KS_NES_WIDTH * KS_NES_HEIGHT; px++)
+                dst[px] = (unsigned short)((src[px] >> 8) | (src[px] << 8));
+        }
+#else
         pc_fixnes_render_frame(fb);
+#endif
         /* Sync fixNES internal RAM → ksNes wram every 2 frames so
          * nesinfo_update_highscore can detect high-score changes. */
         if (famicomCommon.sp != nullptr && (turbo_counter & 1) == 0) {
@@ -2913,6 +2967,9 @@ extern int famicom_internal_data_load() {
     famicomCommon.save_data_header = (FamicomSaveDataHeader*)famicomCommonSave;
     famicomCommon.internal_save_datap = nullptr;
     {
+#ifdef PC_PLATFORM_3DS
+        pc_plat_ensure_nes_save_dir();
+#endif
         char nes_path[300];
         snprintf(nes_path, sizeof(nes_path), "%s/DobutsunomoriP_F_SAVE.sav", pc_nes_save_dir());
         FILE* f = fopen(nes_path, "rb");
@@ -2966,6 +3023,9 @@ extern int famicom_internal_data_save() {
 #ifdef TARGET_PC
     /* PC: Write NES save data to local file */
     {
+#ifdef PC_PLATFORM_3DS
+        pc_plat_ensure_nes_save_dir();
+#endif
         char nes_path[300];
         snprintf(nes_path, sizeof(nes_path), "%s/DobutsunomoriP_F_SAVE.sav", pc_nes_save_dir());
         FILE* f = fopen(nes_path, "wb");

@@ -8,6 +8,7 @@
  */
 #include <3ds.h>
 #include "pc_3ds_backend.h"
+#include "pc_mouse.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -171,8 +172,18 @@ int pc_platform_poll_events(void) {
     if (((pressed & KEY_ZL) && (pressed & KEY_ZR)) ||
         ((held & KEY_L) && (held & KEY_R) && (pressed & KEY_SELECT))) {
         s_use_bottom_screen = !s_use_bottom_screen;
-        pc_plat_set_screen(s_use_bottom_screen);
+        g_pc_3ds_manual_bottom = s_use_bottom_screen;
     }
+
+    /* Select opens/closes the submenu (inventory) and is otherwise unused by
+     * the game; the toggle lives in the game's submenu logic (mSM_submenu_ctrl
+     * / mSM_menu_ovl_move) so the routing layers just see the usual
+     * open/closed state. Nothing to do here. */
+
+    /* Sample the touchscreen-as-mouse after the frame's HID scan, so every
+     * reader (tag/design overlays) sees one consistent snapshot per frame. */
+    pc_mouse_update();
+
     return g_pc_running;
 }
 
@@ -209,9 +220,11 @@ int main(int argc, char** argv) {
     threadOnException(exc_handler, s_exc_stack + sizeof(s_exc_stack), &s_exc_data);
 
     pc_plat_gfx_init();
-    extern void pc_3ds_ovl_demo_init(void);
-    pc_3ds_ovl_demo_init();
 #ifndef PC_3DS_NO_DEBUG_TEXT
+    /* Debug console on the BOTTOM screen (the free screen when no submenu is
+     * routed there). It is cleared after boot so the boot progress text doesn't
+     * sit over gameplay. When the real submenu routes to the bottom it is
+     * presented over this console; it reappears when the submenu closes. */
     consoleInit(GFX_BOTTOM, NULL);
     setvbuf(stdout, NULL, _IONBF, 0);  /* unbuffered: every line shows immediately */
 
@@ -260,6 +273,7 @@ int main(int argc, char** argv) {
     BOOTLOG("boot_main returned\n");
 
     #ifndef PC_3DS_NO_DEBUG_TEXT
+    consoleClear();   /* hide boot progress text over the top screen */
     printf("\nboot_main returned. Press START.\n");
 #endif
     while (aptMainLoop()) {
