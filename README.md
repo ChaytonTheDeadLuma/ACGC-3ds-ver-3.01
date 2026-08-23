@@ -1,7 +1,7 @@
 # Animal Crossing PC Port (3DS Edition)
 
 A PC port of Animal Crossing (GameCube) with a work-in-progress Nintendo 3DS port.
-
+My Discord Server for this Project: https://discord.gg/MM2wNdFwST
 ## How to use it?
 - Have a modded 3ds
 - Grab the newest release
@@ -47,7 +47,7 @@ This project would not be possible without the work of the [ACreTeam](https://gi
 
 ## AI Notice
 
-AI tools such as Claude were used in this project (PC port code only).
+AI tools such as Claude, DeepSeek, MiniMax, Kimi and more were used in this project (PC port code only).
 
 ## FAQ
 
