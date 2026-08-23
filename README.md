@@ -1,7 +1,12 @@
 # Animal Crossing PC Port (3DS Edition)
 
 A PC port of Animal Crossing (GameCube) with a work-in-progress Nintendo 3DS port.
+
 My Discord Server for this Project: https://discord.gg/MM2wNdFwST
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/O5O61BAUZL)
+
+
 ## How to use it?
 - Have a modded 3ds
 - Grab the newest release
